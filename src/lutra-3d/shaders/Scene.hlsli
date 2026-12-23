@@ -2,7 +2,7 @@
 #define LUTRA_3D_SCENE_HLSLI
 #include <lutra-gfx/Bindless.hlsli>
 
-// The structs have the same layout as their counterparts in Scene.h and Renderer.cpp
+// The structs have the same layout as their counterparts in Scene.h, View.h and GeometryConstants.h
 struct Vertex
 {
     // An array, since a float3 would add padding to the end of the struct
