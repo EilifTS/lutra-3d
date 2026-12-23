@@ -27,7 +27,7 @@ include(FetchContent)
 FetchContent_Declare(
     lutra-gfx
     GIT_REPOSITORY https://github.com/EilifTS/lutra-gfx.git
-    GIT_TAG 1427fe096666446f96e30863ec493611f8e377b5
+    GIT_TAG 53f64feb582df535afdf1af43abd25448cc39437
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(lutra-gfx)
@@ -49,6 +49,7 @@ foreach(SHADER Geometry Lighting Tonemapping)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl vs ${SHADER_DIR}/${SHADER}.vs.h)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h)
 endforeach()
+lutra_gfx_compile_shader(${SHADER_DIR}/Geometry.hlsl ps ${SHADER_DIR}/GeometryCutout.ps.h -D IS_CUTOUT)
 
 # Samples
 if (LUTRA_3D_BUILD_SAMPLES)

@@ -8,6 +8,7 @@
 #include <lutra-gfx/GraphicsContext.h>
 #include <lutra-gfx/GraphicsPipeline.h>
 #include <lutra-gfx/RenderTarget.h>
+#include <array>
 
 namespace l3d
 {
@@ -37,14 +38,15 @@ namespace l3d
 		void RenderLight(lgx::CommandBuffer& cmd_buf);
 		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, float exposure, lgx::TextureView target);
 
-		lgx::GraphicsPipeline geometry_pipeline{};
+		/* One for each Scene::SurfaceType */
+		std::array<lgx::GraphicsPipeline, Scene::SurfaceType::count> geometry_pipelines{};
 		lgx::GraphicsPipeline lighting_pipeline{};
 		lgx::GraphicsPipeline tonemapping_pipeline{};
 		bool is_target_srgb{};
 
 		lgx::Buffer view_buffer{};
 		lgx::RenderTarget base_color_metallic{};
-		lgx::RenderTarget normal_roughness{};
+		lgx::RenderTarget normal_roughness_occlusion{};
 		lgx::DepthStencilBuffer depth{};
 		lgx::RenderTarget light{};
 	};

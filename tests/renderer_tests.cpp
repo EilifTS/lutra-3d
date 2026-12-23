@@ -2,7 +2,6 @@
 #include "SceneRendering.h"
 #include "VectorComparison.h"
 #include <algorithm>
-#include <cstdlib>
 
 namespace
 {
@@ -12,12 +11,6 @@ namespace
 	const lma::vec3 white{ 1.0f, 1.0f, 1.0f };
 	const l3d::Sun no_sun{ .illuminance = {} };
 	const l3d::Sun sun_from_behind_the_camera{ .direction = { 0.0f, 0.0f, -1.0f }, .illuminance = white };
-
-	void ExpectNear(const Pixel& actual, const Pixel& expected, int tolerance)
-	{
-		const bool is_near = std::abs(actual.r - expected.r) <= tolerance && std::abs(actual.g - expected.g) <= tolerance && std::abs(actual.b - expected.b) <= tolerance;
-		EXPECT_TRUE(is_near) << actual << " is not close to " << expected;
-	}
 
 	l3d::InstanceHandle AddSquareWith(l3d::Scene& scene, const l3d::Material& material, const l3d::Transform& transform)
 	{

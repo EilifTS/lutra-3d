@@ -14,6 +14,7 @@ namespace l3d
 		bool operator==(const Handle&) const = default;
 	};
 
+	using TextureHandle = Handle<struct TextureTag>;
 	using MeshHandle = Handle<struct MeshTag>;
 	using MaterialHandle = Handle<struct MaterialTag>;
 	using InstanceHandle = Handle<struct InstanceTag>;

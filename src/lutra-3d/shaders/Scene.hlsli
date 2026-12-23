@@ -5,16 +5,29 @@
 // The structs have the same layout as their counterparts in Scene.h and Renderer.cpp
 struct Vertex
 {
-    float3 position;
+    // An array, since a float3 would add padding to the end of the struct
+    float position[3];
     uint octahedral_normal;
+    float2 texture_coordinates;
 };
 
 struct Material
 {
     float3 base_color;
     float metallic;
+    float3 emissive;
     float roughness;
-    float3 unused;
+
+    // For SampleTexture
+    uint base_color_texture;
+    uint metallic_roughness_texture;
+    uint normal_texture;
+    uint occlusion_texture;
+    uint emissive_texture;
+
+    float normal_scale;
+    float occlusion_strength;
+    float alpha_cutoff;
 };
 
 struct Instance

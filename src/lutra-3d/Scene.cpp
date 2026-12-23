@@ -20,9 +20,18 @@ namespace l3d
 		, instance_buffer(ctx, initial_instance_count * sizeof(GpuInstance), lgx::ResourceUsage::ShaderRead)
 		, draw_order_buffer(ctx, initial_instance_count * sizeof(u32), lgx::ResourceUsage::ShaderRead)
 	{
-		static_assert(sizeof(GpuVertex) == 16);
-		static_assert(sizeof(GpuMaterial) == 32);
+		static_assert(sizeof(GpuVertex) == 24);
+		static_assert(sizeof(GpuMaterial) == 64);
 		static_assert(sizeof(GpuInstance) == 64);
+	}
+
+	TextureHandle Scene::AddTexture(lgx::Image image, TextureContent content, TextureWrap wrap)
+	{
+		assert(image.Width() > 0 && image.Height() > 0);
+
+		const TextureHandle handle = textures.Add({ .wrap = wrap });
+		pending_textures.push_back({ .texture = handle, .image = std::move(image), .content = content });
+		return handle;
 	}
 
 	static u32 pack_snorm16(float value)
@@ -55,7 +64,7 @@ namespace l3d
 		upload.vertices.reserve(vertices.size());
 		for (const Vertex& vertex : vertices)
 		{
-			upload.vertices.push_back({ vertex.position, pack_octahedral(vertex.normal) });
+			upload.vertices.push_back({ vertex.position, pack_octahedral(vertex.normal), vertex.texture_coordinates });
 		}
 
 		/* LutraGFX sees the triangles that go clockwise as the front */
@@ -75,8 +84,36 @@ namespace l3d
 		return pending_meshes.back().mesh;
 	}
 
+	/* Each texture that the material uses, once */
+	static std::vector<TextureHandle> get_textures(const Material& material)
+	{
+		const std::array<TextureHandle, 5> handles = {
+			material.base_color_texture,
+			material.metallic_roughness_texture,
+			material.normal_texture,
+			material.occlusion_texture,
+			material.emissive_texture,
+		};
+
+		std::vector<TextureHandle> textures{};
+		for (const TextureHandle handle : handles)
+		{
+			const bool is_empty = handle == TextureHandle{};
+			if (!is_empty && std::ranges::find(textures, handle) == textures.end())
+			{
+				textures.push_back(handle);
+			}
+		}
+		return textures;
+	}
+
 	MaterialHandle Scene::AddMaterial(const Material& material)
 	{
+		for (const TextureHandle texture : get_textures(material))
+		{
+			textures.Get(texture).material_count++;
+		}
+
 		const MaterialHandle handle = materials.Add({ .material = material });
 		changed_materials.push_back(handle.index);
 		return handle;
@@ -89,22 +126,36 @@ namespace l3d
 
 		const InstanceHandle handle = instances.Add(instance);
 		changed_instances.push_back(handle.index);
-		instances_were_added_or_removed = true;
+		are_draws_outdated = true;
 		return handle;
 	}
 
-	static void require_unused(const char* kind, u32 instance_count)
+	static void require_unused(const char* kind, u32 user_count, const char* users)
 	{
-		if (instance_count > 0)
+		if (user_count > 0)
 		{
-			FatalError(std::string("The ") + kind + " can not be removed, it is still used by " + std::to_string(instance_count) + " instances");
+			FatalError(std::string("The ") + kind + " can not be removed, it is still used by " + std::to_string(user_count) + " " + users);
 		}
+	}
+
+	void Scene::RemoveTexture(TextureHandle texture)
+	{
+		StoredTexture& stored_texture = textures.Get(texture);
+		require_unused("texture", stored_texture.material_count, "materials");
+
+		const bool was_uploaded = stored_texture.texture.internal != nullptr;
+		if (was_uploaded)
+		{
+			removed_textures.push_back(std::move(stored_texture.texture));
+		}
+		std::erase_if(pending_textures, [texture](const TextureUpload& upload) { return upload.texture == texture; });
+		textures.Remove(texture);
 	}
 
 	void Scene::RemoveMesh(MeshHandle mesh)
 	{
 		const StoredMesh& stored_mesh = meshes.Get(mesh);
-		require_unused("mesh", stored_mesh.instance_count);
+		require_unused("mesh", stored_mesh.instance_count, "instances");
 
 		vertex_ranges.Free(stored_mesh.first_vertex, stored_mesh.vertex_count);
 		index_ranges.Free(stored_mesh.first_index, stored_mesh.index_count);
@@ -114,7 +165,13 @@ namespace l3d
 
 	void Scene::RemoveMaterial(MaterialHandle material)
 	{
-		require_unused("material", materials.Get(material).instance_count);
+		const StoredMaterial& stored_material = materials.Get(material);
+		require_unused("material", stored_material.instance_count, "instances");
+
+		for (const TextureHandle texture : get_textures(stored_material.material))
+		{
+			textures.Get(texture).material_count--;
+		}
 		materials.Remove(material);
 	}
 
@@ -125,12 +182,26 @@ namespace l3d
 		materials.Get(stored_instance.material).instance_count--;
 
 		instances.Remove(instance);
-		instances_were_added_or_removed = true;
+		are_draws_outdated = true;
 	}
 
 	void Scene::SetMaterial(MaterialHandle material, const Material& value)
 	{
-		materials.Get(material).material = value;
+		StoredMaterial& stored_material = materials.Get(material);
+		for (const TextureHandle texture : get_textures(value))
+		{
+			textures.Get(texture).material_count++;
+		}
+		for (const TextureHandle texture : get_textures(stored_material.material))
+		{
+			textures.Get(texture).material_count--;
+		}
+
+		if (GetSurfaceType(value).Index() != GetSurfaceType(stored_material.material).Index())
+		{
+			are_draws_outdated = true;
+		}
+		stored_material.material = value;
 		changed_materials.push_back(material.index);
 	}
 
@@ -143,16 +214,40 @@ namespace l3d
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		const std::array<GrowingBuffer*, 5> buffers = { &vertex_buffer, &index_buffer, &material_buffer, &instance_buffer, &draw_order_buffer };
-		if (std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }))
+		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); });
+		if (has_outgrown_buffer || !removed_textures.empty())
 		{
 			ctx.WaitIdle();
+			removed_textures.clear();
 			std::ranges::for_each(buffers, [](GrowingBuffer* buffer) { buffer->DestroyOutgrownBuffer(); });
 		}
 
+		UploadTextures(ctx, cmd_buf);
 		UploadMeshes(ctx, cmd_buf);
 		UploadMaterials(ctx, cmd_buf);
 		UploadInstances(ctx, cmd_buf);
-		GroupInstancesByMesh(ctx, cmd_buf);
+		GroupInstances(ctx, cmd_buf);
+	}
+
+	void Scene::UploadTextures(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		for (const TextureUpload& upload : pending_textures)
+		{
+			const u32 width = upload.image.Width();
+			const u32 height = upload.image.Height();
+			lgx::Texture& texture = textures.Get(upload.texture).texture;
+			texture = lgx::Texture(ctx, {
+				.width = width,
+				.height = height,
+				.format = upload.content == TextureContent::Color ? lgx::TextureFormat::RGBA8Srgb : lgx::TextureFormat::RGBA8,
+				.mip_count = lgx::CalculateMipCount(width, height),
+			});
+
+			cmd_buf.ScheduleUpload(upload.image.GetDataPtr(), texture);
+			cmd_buf.GenerateMips(texture);
+			cmd_buf.Barrier(texture, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
+		}
+		pending_textures.clear();
 	}
 
 	void Scene::UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
@@ -210,6 +305,24 @@ namespace l3d
 		changed_indices.clear();
 	}
 
+	u32 Scene::PackTexture(TextureHandle texture)
+	{
+		if (texture == TextureHandle{})
+		{
+			return UINT32_MAX;
+		}
+
+		/* As in Bindless.hlsli */
+		constexpr u32 linear_clamp = 0;
+		constexpr u32 linear_wrap = 1;
+
+		const StoredTexture& stored_texture = textures.Get(texture);
+		const u32 sampler_index = stored_texture.wrap == TextureWrap::Clamp ? linear_clamp : linear_wrap;
+		const u32 texture_index = stored_texture.texture.Index();
+		assert(texture_index <= UINT16_MAX);
+		return texture_index | (sampler_index << 16);
+	}
+
 	void Scene::UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		upload_changed(ctx, cmd_buf, material_buffer, materials.SlotCount(), changed_materials, [this](u32 index)
@@ -220,7 +333,20 @@ namespace l3d
 					return GpuMaterial{};
 				}
 				const Material& material = stored_material->material;
-				return GpuMaterial{ .base_color = material.base_color, .metallic = material.metallic, .roughness = material.roughness };
+				return GpuMaterial{
+					.base_color = material.base_color,
+					.metallic = material.metallic,
+					.emissive = material.emissive,
+					.roughness = material.roughness,
+					.base_color_texture = PackTexture(material.base_color_texture),
+					.metallic_roughness_texture = PackTexture(material.metallic_roughness_texture),
+					.normal_texture = PackTexture(material.normal_texture),
+					.occlusion_texture = PackTexture(material.occlusion_texture),
+					.emissive_texture = PackTexture(material.emissive_texture),
+					.normal_scale = material.normal_scale,
+					.occlusion_strength = material.occlusion_strength,
+					.alpha_cutoff = material.alpha_cutoff,
+				};
 			});
 	}
 
@@ -244,47 +370,58 @@ namespace l3d
 			});
 	}
 
-	void Scene::GroupInstancesByMesh(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	Scene::SurfaceType Scene::GetSurfaceType(const Material& material)
 	{
-		if (!instances_were_added_or_removed)
+		return { .is_cutout = material.alpha_cutoff > 0.0f, .is_double_sided = material.double_sided };
+	}
+
+	void Scene::GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		if (!are_draws_outdated)
 		{
 			return;
 		}
-		instances_were_added_or_removed = false;
+		are_draws_outdated = false;
 
-		draws.clear();
-		std::vector<u32> next_place_by_mesh(meshes.SlotCount());
-		u32 instance_count = 0;
-		for (u32 mesh_index = 0; mesh_index < meshes.SlotCount(); mesh_index++)
+		/* Those with the same type of surface come after each other, to change the pipeline as little as possible */
+		const auto get_group = [this](const Instance& instance)
 		{
-			const StoredMesh* const mesh = meshes.Find(mesh_index);
-			if (mesh == nullptr || mesh->instance_count == 0)
-			{
-				continue;
-			}
-			draws.push_back({
-				.first_vertex = static_cast<u32>(mesh->first_vertex),
-				.first_index = static_cast<u32>(mesh->first_index),
-				.index_count = mesh->index_count,
-				.first_instance = instance_count,
-				.instance_count = mesh->instance_count,
-			});
-			next_place_by_mesh[mesh_index] = instance_count;
-			instance_count += mesh->instance_count;
-		}
-		if (instance_count == 0)
-		{
-			return;
-		}
-
-		std::vector<u32> draw_order(instance_count);
+			const Material& material = materials.Get(instance.material).material;
+			return GetSurfaceType(material).Index() * meshes.SlotCount() + instance.mesh.index;
+		};
+		std::vector<std::vector<u32>> instances_by_group(size_t(SurfaceType::count) * meshes.SlotCount());
 		for (u32 instance_index = 0; instance_index < instances.SlotCount(); instance_index++)
 		{
 			const Instance* const instance = instances.Find(instance_index);
 			if (instance != nullptr)
 			{
-				draw_order[next_place_by_mesh[instance->mesh.index]++] = instance_index;
+				instances_by_group[get_group(*instance)].push_back(instance_index);
 			}
+		}
+
+		draws.clear();
+		std::vector<u32> draw_order{};
+		for (u32 group = 0; group < instances_by_group.size(); group++)
+		{
+			const std::vector<u32>& instance_indices = instances_by_group[group];
+			if (instance_indices.empty())
+			{
+				continue;
+			}
+			const StoredMesh& mesh = *meshes.Find(group % meshes.SlotCount());
+			draws.push_back({
+				.surface_type_index = group / meshes.SlotCount(),
+				.first_vertex = static_cast<u32>(mesh.first_vertex),
+				.first_index = static_cast<u32>(mesh.first_index),
+				.index_count = mesh.index_count,
+				.first_instance = static_cast<u32>(draw_order.size()),
+				.instance_count = static_cast<u32>(instance_indices.size()),
+			});
+			draw_order.insert(draw_order.end(), instance_indices.begin(), instance_indices.end());
+		}
+		if (draw_order.empty())
+		{
+			return;
 		}
 
 		const u64 draw_order_size = draw_order.size() * sizeof(u32);

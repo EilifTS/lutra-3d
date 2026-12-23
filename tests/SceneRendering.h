@@ -1,4 +1,5 @@
 #pragma once
+#include <gtest/gtest.h>
 #include <lutra-3d/Camera.h>
 #include <lutra-3d/Renderer.h>
 #include <lutra-3d/Scene.h>
@@ -7,6 +8,7 @@
 #include <lutra-gfx/RenderTarget.h>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <ostream>
 #include <vector>
 
@@ -23,6 +25,12 @@ struct Pixel
 inline std::ostream& operator<<(std::ostream& stream, const Pixel& pixel)
 {
 	return stream << '(' << int(pixel.r) << ", " << int(pixel.g) << ", " << int(pixel.b) << ", " << int(pixel.a) << ')';
+}
+
+inline void ExpectNear(const Pixel& actual, const Pixel& expected, int tolerance)
+{
+	const bool is_near = std::abs(actual.r - expected.r) <= tolerance && std::abs(actual.g - expected.g) <= tolerance && std::abs(actual.b - expected.b) <= tolerance;
+	EXPECT_TRUE(is_near) << actual << " is not close to " << expected;
 }
 
 /* A square image, which has an odd size so that there is a pixel in the middle */
@@ -76,15 +84,23 @@ struct SceneTest
 	RenderedImage Render() { return RenderImage(ctx, renderer, scene, camera); }
 };
 
-/* A square from -1 to 1, with its front towards positive z */
-inline l3d::MeshHandle AddSquare(l3d::Scene& scene)
+struct Square
 {
-	const lma::vec3 normal{ 0.0f, 0.0f, 1.0f };
+	lma::vec3 normal{ 0.0f, 0.0f, 1.0f };
+
+	/* How often a texture fits in each direction */
+	float texture_repeats{ 1.0f };
+};
+
+/* From -1 to 1, with the front towards positive z whatever the normal is */
+inline l3d::MeshHandle AddSquare(l3d::Scene& scene, const Square& square = {})
+{
+	const float repeats = square.texture_repeats;
 	const std::array<l3d::Vertex, 4> vertices = { {
-		{ .position = { -1.0f, -1.0f, 0.0f }, .normal = normal },
-		{ .position = { 1.0f, -1.0f, 0.0f }, .normal = normal },
-		{ .position = { 1.0f, 1.0f, 0.0f }, .normal = normal },
-		{ .position = { -1.0f, 1.0f, 0.0f }, .normal = normal },
+		{ { -1.0f, -1.0f, 0.0f }, square.normal, { 0.0f, repeats } },
+		{ { 1.0f, -1.0f, 0.0f }, square.normal, { repeats, repeats } },
+		{ { 1.0f, 1.0f, 0.0f }, square.normal, { repeats, 0.0f } },
+		{ { -1.0f, 1.0f, 0.0f }, square.normal, { 0.0f, 0.0f } },
 	} };
 	const std::array<u32, 6> indices = { 0, 1, 2, 0, 2, 3 };
 	return scene.AddMesh(vertices, indices);

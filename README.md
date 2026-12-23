@@ -49,6 +49,19 @@ scene.UploadChanges(graphics_context, cmd_buf);
 renderer.Render(cmd_buf, scene, camera, frame_manager.GetCurrentTetureView());
 ```
 
+Materials can have textures, which are added to the scene first:
+
+```cpp
+lgx::Image image;
+if (image.Load("bricks.jpg"))
+{
+    const l3d::TextureHandle texture = scene.AddTexture(image, l3d::TextureContent::Color);
+    scene.SetMaterial(material, { .base_color_texture = texture });
+}
+```
+
+The content is `Values` for textures that are not colors, such as normals and roughness.
+
 The axes are those of glTF: right-handed with y up, and a camera that is not rotated looks along negative z. The front of a
 triangle is where its vertices go counterclockwise.
 

@@ -1,17 +1,43 @@
 #pragma once
+#include <lutra-3d/Handle.h>
 #include <lutra-math/Vector.h>
 
 namespace l3d
 {
-	/* The metallic-roughness material of glTF. Colors are linear. */
+	/* The metallic-roughness material of glTF. Colors are linear.
+
+	   Every texture is optional, and is multiplied with the value next to it. */
 	struct Material
 	{
 		lma::vec3 base_color{ 1.0f, 1.0f, 1.0f };
+		TextureHandle base_color_texture{};
 
 		/* 1 for metals and 0 for everything else */
 		float metallic{ 0.0f };
 
 		/* From a mirror at 0 to matte at 1 */
 		float roughness{ 0.5f };
+
+		/* Roughness in green and metallic in blue */
+		TextureHandle metallic_roughness_texture{};
+
+		/* The direction of the surface, with red to the right in the texture, green up, and blue out of the surface */
+		TextureHandle normal_texture{};
+		float normal_scale{ 1.0f };
+
+		/* How much of the sky reaches the surface, in red. It has no effect at a strength of 0. */
+		TextureHandle occlusion_texture{};
+		float occlusion_strength{ 1.0f };
+
+		/* Light that the surface gives off itself. It is not limited to 1, and does not light other surfaces. */
+		lma::vec3 emissive{};
+		TextureHandle emissive_texture{};
+
+		/* Leaves out the parts where the alpha of the base color texture is lower than this, such as around leaves. Keep
+		   it at 0 for everything else, which is faster to draw. */
+		float alpha_cutoff{ 0.0f };
+
+		/* Also shows the back of triangles */
+		bool double_sided{ false };
 	};
 }

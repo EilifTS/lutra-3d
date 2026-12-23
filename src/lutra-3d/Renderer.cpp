@@ -1,9 +1,11 @@
 #include <lutra-3d/Renderer.h>
 #include <lutra-math/Matrix.h>
 #include <cmath>
+#include <optional>
 
 #include "shaders/Geometry.ps.h"
 #include "shaders/Geometry.vs.h"
+#include "shaders/GeometryCutout.ps.h"
 #include "shaders/Lighting.ps.h"
 #include "shaders/Lighting.vs.h"
 #include "shaders/Tonemapping.ps.h"
@@ -12,7 +14,7 @@
 namespace l3d
 {
 	static constexpr lgx::TextureFormat base_color_metallic_format = lgx::TextureFormat::RGBA8Srgb;
-	static constexpr lgx::TextureFormat normal_roughness_format = lgx::TextureFormat::RGBA16Float;
+	static constexpr lgx::TextureFormat normal_roughness_occlusion_format = lgx::TextureFormat::RGBA16Float;
 	static constexpr lgx::TextureFormat light_format = lgx::TextureFormat::RGBA16Float;
 
 	/* As laid out in Scene.hlsli */
@@ -44,7 +46,7 @@ namespace l3d
 	{
 		u32 view_buffer{};
 		u32 base_color_metallic_texture{};
-		u32 normal_roughness_texture{};
+		u32 normal_roughness_occlusion_texture{};
 		u32 depth_texture{};
 	};
 
@@ -55,18 +57,28 @@ namespace l3d
 		u32 is_target_srgb{};
 	};
 
-	Renderer::Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format)
-		: geometry_pipeline(ctx, {
+	static lgx::GraphicsPipeline create_geometry_pipeline(lgx::GraphicsContext& ctx, bool is_cutout, bool is_double_sided)
+	{
+		lgx::GraphicsPipelineInfo info{
 			.vs_code = Geometry_vs,
 			.ps_code = Geometry_ps,
 			.ds_info = { .depth_enabled = true },
-			.cull_back_faces = true,
-			.color_formats = { base_color_metallic_format, normal_roughness_format },
+			.cull_back_faces = !is_double_sided,
+			.color_formats = { base_color_metallic_format, normal_roughness_occlusion_format, light_format },
 			.push_constant_size = sizeof(GeometryConstants),
-		})
-		, lighting_pipeline(ctx, {
+		};
+		if (is_cutout)
+		{
+			info.ps_code = GeometryCutout_ps;
+		}
+		return lgx::GraphicsPipeline(ctx, info);
+	}
+
+	Renderer::Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format)
+		: lighting_pipeline(ctx, {
 			.vs_code = Lighting_vs,
 			.ps_code = Lighting_ps,
+			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(LightingConstants),
 		})
@@ -79,6 +91,15 @@ namespace l3d
 		, is_target_srgb(target_format == lgx::TextureFormat::RGBA8Srgb)
 		, view_buffer(ctx, sizeof(GpuView), lgx::BufferType::StorageBuffer)
 	{
+		for (const bool is_cutout : { false, true })
+		{
+			for (const bool is_double_sided : { false, true })
+			{
+				const Scene::SurfaceType type{ .is_cutout = is_cutout, .is_double_sided = is_double_sided };
+				geometry_pipelines[type.Index()] = create_geometry_pipeline(ctx, is_cutout, is_double_sided);
+			}
+		}
+
 		CreateRenderTargets(ctx, width, height);
 	}
 
@@ -91,7 +112,7 @@ namespace l3d
 	void Renderer::CreateRenderTargets(lgx::GraphicsContext& ctx, u32 width, u32 height)
 	{
 		base_color_metallic = lgx::RenderTarget(ctx, width, height, base_color_metallic_format);
-		normal_roughness = lgx::RenderTarget(ctx, width, height, normal_roughness_format);
+		normal_roughness_occlusion = lgx::RenderTarget(ctx, width, height, normal_roughness_occlusion_format);
 		depth = lgx::DepthStencilBuffer(ctx, width, height, lgx::DepthStencilFormat::D32);
 		light = lgx::RenderTarget(ctx, width, height, light_format);
 	}
@@ -153,22 +174,30 @@ namespace l3d
 	void Renderer::RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene)
 	{
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
-		cmd_buf.Barrier(normal_roughness, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
+		cmd_buf.Barrier(normal_roughness_occlusion, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
+		cmd_buf.Barrier(light, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
 		cmd_buf.Barrier(depth, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::DepthAttachment);
 
 		cmd_buf.BeginRendering({
 			.color_targets = {
 				{ .view = base_color_metallic.DefaultView(), .clear_color = lgx::Color{} },
-				{ .view = normal_roughness.DefaultView(), .clear_color = lgx::Color{} },
+				{ .view = normal_roughness_occlusion.DefaultView(), .clear_color = lgx::Color{} },
+				{ .view = light.DefaultView(), .clear_color = lgx::Color{} },
 			},
 			.depth_target = { .view = depth.DefaultView(), .clear_depth = 0.0f },
 			.width = Width(),
 			.height = Height(),
 		});
-		cmd_buf.BindPipeline(geometry_pipeline);
 		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
+		std::optional<u32> bound_surface_type_index{};
 		for (const Scene::Draw& draw : scene.draws)
 		{
+			if (draw.surface_type_index != bound_surface_type_index)
+			{
+				cmd_buf.BindPipeline(geometry_pipelines[draw.surface_type_index]);
+				bound_surface_type_index = draw.surface_type_index;
+			}
+
 			const GeometryConstants constants{
 				.view_buffer = view_buffer.Index(),
 				.vertex_buffer = scene.vertex_buffer.Current().Index(),
@@ -184,7 +213,7 @@ namespace l3d
 		cmd_buf.EndRendering();
 
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
-		cmd_buf.Barrier(normal_roughness, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
+		cmd_buf.Barrier(normal_roughness_occlusion, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 		cmd_buf.Barrier(depth, lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::ShaderRead);
 	}
 
@@ -207,11 +236,11 @@ namespace l3d
 		const LightingConstants constants{
 			.view_buffer = view_buffer.Index(),
 			.base_color_metallic_texture = base_color_metallic.Index(),
-			.normal_roughness_texture = normal_roughness.Index(),
+			.normal_roughness_occlusion_texture = normal_roughness_occlusion.Index(),
 			.depth_texture = depth.Index(),
 		};
 
-		cmd_buf.Barrier(light, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
+		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
 		draw_fullscreen(cmd_buf, lighting_pipeline, constants, light.DefaultView(), Width(), Height());
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 	}
