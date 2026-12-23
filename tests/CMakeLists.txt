@@ -7,7 +7,7 @@ FetchContent_Declare(GTest
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(GTest)
 
-add_executable(tests camera_tests.cpp culling_tests.cpp material_tests.cpp range_allocator_tests.cpp renderer_tests.cpp scene_tests.cpp transform_tests.cpp)
+add_executable(tests camera_tests.cpp culling_tests.cpp material_tests.cpp range_allocator_tests.cpp renderer_tests.cpp scene_tests.cpp shadow_tests.cpp sky_tests.cpp transform_tests.cpp)
 target_link_libraries(tests lutra-3d GTest::gtest GTest::gtest_main)
 if (LUTRA_3D_ENABLE_GLTF)
     target_sources(tests PRIVATE gltf_tests.cpp)

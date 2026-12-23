@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     lutra-gfx
     GIT_REPOSITORY https://github.com/EilifTS/lutra-gfx.git
-    GIT_TAG 16e635ee25342d13a2d85eddebdef21791cbeb6c
+    GIT_TAG 16f46819805b5845606ea8db5e193e17328b103f
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(lutra-gfx)
@@ -46,12 +46,15 @@ target_link_libraries(lutra-3d PUBLIC lutra-math)
 
 # Shaders
 set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/lutra-3d/shaders)
-foreach(SHADER Geometry Lighting Tonemapping)
+foreach(SHADER Geometry Lighting ShadowMap Tonemapping)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl vs ${SHADER_DIR}/${SHADER}.vs.h)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h)
 endforeach()
 lutra_gfx_compile_shader(${SHADER_DIR}/Geometry.hlsl ps ${SHADER_DIR}/GeometryCutout.ps.h -D IS_CUTOUT)
+lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl vs ${SHADER_DIR}/ShadowMapCutout.vs.h -D IS_CUTOUT)
+lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl ps ${SHADER_DIR}/ShadowMapCutout.ps.h -D IS_CUTOUT)
 lutra_gfx_compile_shader(${SHADER_DIR}/Culling.hlsl cs ${SHADER_DIR}/Culling.cs.h)
+lutra_gfx_compile_shader(${SHADER_DIR}/SkyWeights.hlsl cs ${SHADER_DIR}/SkyWeights.cs.h)
 
 # Loading of glTF files
 if (LUTRA_3D_ENABLE_GLTF)

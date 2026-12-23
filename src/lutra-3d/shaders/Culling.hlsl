@@ -4,6 +4,8 @@
 struct
 {
     uint view_buffer;
+    uint view_index;
+    uint plane_count;
     uint instance_buffer;
     uint candidate_buffer;
     uint draw_box_buffer;
@@ -18,7 +20,8 @@ LGX_STORAGE_BUFFERS RWStructuredBuffer<DrawArguments> draw_arguments_buffers[];
 LGX_STORAGE_BUFFERS RWStructuredBuffer<uint> visible_instance_buffers[];
 
 // Whether all of the box is on the outside of one of the planes around what the view sees. That misses some boxes near
-// the corners of the view, but never leaves out one that can be seen.
+// the corners of the view, but never leaves out one that can be seen. The near plane is the last of the six, so that it is
+// left out with a plane count of five.
 bool IsOutsideOfView(Box box, Instance instance, View view)
 {
     const float3x3 rotation_and_scale = GetRotationAndScale(instance);
@@ -27,7 +30,7 @@ bool IsOutsideOfView(Box box, Instance instance, View view)
     // A position is inside when -w <= x <= w, -w <= y <= w and 0 <= z <= w after clip_from_relative
     const float4x4 clip = view.clip_from_relative;
     const float4 planes[6] = { clip[3] + clip[0], clip[3] - clip[0], clip[3] + clip[1], clip[3] - clip[1], clip[2], clip[3] - clip[2] };
-    for (uint i = 0; i < 6; i++)
+    for (uint i = 0; i < constants.plane_count; i++)
     {
         const float center_distance = dot(planes[i], float4(center, 1.0));
         const float reach = dot(abs(mul(planes[i].xyz, rotation_and_scale)), box.half_size);
@@ -51,7 +54,7 @@ void CS(uint3 id : SV_DispatchThreadID)
     const Candidate candidate = candidate_buffers[constants.candidate_buffer][id.x];
     const Instance instance = instance_buffers[constants.instance_buffer][candidate.instance_index];
     const Box box = box_buffers[constants.draw_box_buffer][candidate.draw_index];
-    if (IsOutsideOfView(box, instance, view_buffers[constants.view_buffer][0]))
+    if (IsOutsideOfView(box, instance, view_buffers[constants.view_buffer][constants.view_index]))
     {
         return;
     }

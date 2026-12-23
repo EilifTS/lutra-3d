@@ -6,7 +6,7 @@ namespace
 	constexpr Pixel black{ 0, 0, 0, 255 };
 
 	/* A black sky that leaves only what the sun shines on, from behind the camera */
-	const l3d::Lighting only_sun{ .sun = { .direction = { 0.0f, 0.0f, -1.0f }, .illuminance = { 1.0f, 1.0f, 1.0f } }, .sky_color = {} };
+	const l3d::Lighting only_sun{ .sun = { .direction = { 0.0f, 0.0f, -1.0f }, .illuminance = { 1.0f, 1.0f, 1.0f } }, .sky = l3d::Sky::Uniform({}) };
 
 	lma::mat4 At(const lma::vec3& position)
 	{

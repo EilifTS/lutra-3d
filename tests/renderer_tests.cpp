@@ -21,7 +21,7 @@ namespace
 TEST(Renderer, Render_EmptyScene_ShowsTheSky)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = no_sun, .sky_color = { 0.54f, 0.04f, 0.04f } };
+	test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.54f, 0.04f, 0.04f }) };
 
 	const RenderedImage image = test.Render();
 
@@ -33,7 +33,7 @@ TEST(Renderer, Render_EmptyScene_ShowsTheSky)
 TEST(Renderer, Render_ToAnSrgbTarget_StoresTheSameColors)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = no_sun, .sky_color = { 0.5f, 0.2f, 0.1f } };
+	test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.5f, 0.2f, 0.1f }) };
 	const RenderedImage expected = test.Render();
 	lgx::RenderTarget target(test.ctx, RenderedImage::size, RenderedImage::size, lgx::TextureFormat::RGBA8Srgb);
 	l3d::Renderer renderer(test.ctx, RenderedImage::size, RenderedImage::size, lgx::TextureFormat::RGBA8Srgb);
@@ -49,7 +49,7 @@ TEST(Renderer, Render_ToAnSrgbTarget_StoresTheSameColors)
 TEST(Renderer, Render_ShowsRightAndUpWhereTheyAre)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky_color = {} };
+	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky = l3d::Sky::Uniform({}) };
 	AddSquareWith(test.scene, { .base_color = { 1.0f, 0.0f, 0.0f } }, { .position = { 2.0f, 0.0f, -4.0f } });
 	AddSquareWith(test.scene, { .base_color = { 0.0f, 1.0f, 0.0f } }, { .position = { 0.0f, 2.0f, -4.0f } });
 
@@ -66,7 +66,7 @@ TEST(Renderer, Render_FromAMovedAndRotatedCamera_LooksTheSame)
 	const auto render_with = [](const lma::vec3& position, const lma::quat& rotation)
 	{
 		SceneTest test{};
-		test.scene.lighting = { .sun = no_sun, .sky_color = { 0.5f, 0.5f, 0.5f } };
+		test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.5f, 0.5f, 0.5f }) };
 		test.camera.position = position;
 		test.camera.rotation = rotation;
 		const lma::vec3 in_front = TransformPosition(rotation.ToMat4(), { 0.5f, 0.25f, -3.0f });
@@ -85,7 +85,7 @@ TEST(Renderer, Render_FromAMovedAndRotatedCamera_LooksTheSame)
 TEST(Renderer, Render_NearerObjects_HideThoseBehind_WhateverTheOrder)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky_color = {} };
+	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky = l3d::Sky::Uniform({}) };
 	AddSquareWith(test.scene, { .base_color = { 0.0f, 0.0f, 1.0f } }, { .position = { 0.0f, 0.0f, -3.0f } });
 	AddSquareWith(test.scene, { .base_color = { 1.0f, 0.0f, 0.0f } }, { .position = { 0.0f, 0.0f, -2.0f } });
 	AddSquareWith(test.scene, { .base_color = { 0.0f, 1.0f, 0.0f } }, { .position = { 0.0f, 0.0f, -4.0f } });
@@ -99,7 +99,7 @@ TEST(Renderer, Render_NearerObjects_HideThoseBehind_WhateverTheOrder)
 TEST(Renderer, Render_FromBehind_DoesNotShowTheTriangles)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = { .direction = { 0.0f, 0.0f, 1.0f }, .illuminance = white }, .sky_color = {} };
+	test.scene.lighting = { .sun = { .direction = { 0.0f, 0.0f, 1.0f }, .illuminance = white }, .sky = l3d::Sky::Uniform({}) };
 	AddSquareWith(test.scene, {}, { .position = { 0.0f, 0.0f, -2.0f }, .rotation = lma::quat::RotationY(2.0f * quarter_turn) });
 
 	EXPECT_EQ(test.Render().Middle(), black);
@@ -108,7 +108,7 @@ TEST(Renderer, Render_FromBehind_DoesNotShowTheTriangles)
 TEST(Renderer, Render_SurfaceThatFacesTheCamera_IsNotTakenForSky)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = no_sun, .sky_color = white };
+	test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform(white) };
 	AddSquareWith(test.scene, { .base_color = {} }, { .position = { 0.0f, 0.0f, -2.0f } });
 
 	const RenderedImage image = test.Render();
@@ -123,7 +123,7 @@ TEST(Renderer, Render_WhiteSurfaces_AreAsBrightAsAUniformSky)
 		for (const float roughness : { 0.0f, 0.5f, 1.0f })
 		{
 			SceneTest test{};
-			test.scene.lighting = { .sun = no_sun, .sky_color = { 0.5f, 0.5f, 0.5f } };
+			test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.5f, 0.5f, 0.5f }) };
 			const l3d::Transform tilted{ .position = { 0.0f, 0.0f, -2.0f }, .rotation = lma::quat::RotationY(0.8f) };
 			AddSquareWith(test.scene, { .metallic = metallic, .roughness = roughness }, tilted);
 
@@ -138,7 +138,7 @@ TEST(Renderer, Render_WhiteSurfaces_AreAsBrightAsAUniformSky)
 TEST(Renderer, Render_SunBehindTheSurface_DoesNotLightIt)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = { .direction = { 0.0f, 0.0f, 1.0f }, .illuminance = white }, .sky_color = {} };
+	test.scene.lighting = { .sun = { .direction = { 0.0f, 0.0f, 1.0f }, .illuminance = white }, .sky = l3d::Sky::Uniform({}) };
 	AddSquareWith(test.scene, {}, { .position = { 0.0f, 0.0f, -2.0f } });
 
 	EXPECT_EQ(test.Render().Middle(), black);
@@ -149,10 +149,10 @@ TEST(Renderer, Render_MatteSurfaceInTheSun_ReflectsItDividedByPi)
 	const float pi = static_cast<float>(lma::pi);
 	SceneTest test{};
 	const float brightness = 0.5f;
-	test.scene.lighting = { .sun = { .direction = { 0.0f, 0.0f, -7.0f }, .illuminance = white * (pi * brightness) }, .sky_color = {} };
+	test.scene.lighting = { .sun = { .direction = { 0.0f, 0.0f, -7.0f }, .illuminance = white * (pi * brightness) }, .sky = l3d::Sky::Uniform({}) };
 	AddSquareWith(test.scene, { .roughness = 1.0f }, { .position = { 0.0f, 0.0f, -2.0f } });
 	SceneTest reference{};
-	reference.scene.lighting = { .sun = no_sun, .sky_color = white * brightness };
+	reference.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform(white * brightness) };
 
 	/* The reflection at the surface adds 0.04 * 0.25 for a rough surface seen from the front, and leaves 0.96 of the rest */
 	const float reflected = 0.96f + 0.04f * 0.25f;
@@ -167,7 +167,7 @@ TEST(Renderer, Render_StretchedInstance_KeepsNormalsPerpendicular)
 	const auto render_slope = [](float mesh_height, float height_scale)
 	{
 		SceneTest test{};
-		test.scene.lighting = { .sun = { .direction = { 0.0f, -1.0f, -1.0f }, .illuminance = white * 2.0f }, .sky_color = {} };
+		test.scene.lighting = { .sun = { .direction = { 0.0f, -1.0f, -1.0f }, .illuminance = white * 2.0f }, .sky = l3d::Sky::Uniform({}) };
 		const lma::vec3 normal = lma::vec3(0.0f, 1.0f, mesh_height).GetNormalized();
 		const std::array<l3d::Vertex, 4> vertices = { {
 			{ { -1.0f, -mesh_height, 1.0f }, normal },
@@ -190,10 +190,10 @@ TEST(Renderer, Render_StretchedInstance_KeepsNormalsPerpendicular)
 TEST(Renderer, Render_ScenesAndCamerasInOneCommandBuffer_AreIndependent)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky_color = {} };
+	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky = l3d::Sky::Uniform({}) };
 	AddSquareWith(test.scene, {}, { .position = { 0.0f, 0.0f, -2.0f } });
 	l3d::Scene empty_scene(test.ctx);
-	empty_scene.lighting = { .sun = no_sun, .sky_color = { 0.0f, 0.0f, 1.0f } };
+	empty_scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.0f, 0.0f, 1.0f }) };
 	l3d::Camera camera_looking_away = test.camera;
 	camera_looking_away.LookAt({ 0.0f, 0.0f, 1.0f });
 
@@ -225,7 +225,7 @@ TEST(Renderer, Render_ScenesAndCamerasInOneCommandBuffer_AreIndependent)
 TEST(Renderer, Resize_RendersWithTheOtherSize)
 {
 	SceneTest test{};
-	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky_color = {} };
+	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky = l3d::Sky::Uniform({}) };
 	AddSquareWith(test.scene, {}, { .position = { 0.0f, 0.0f, -2.0f } });
 	test.Render();
 

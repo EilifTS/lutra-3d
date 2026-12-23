@@ -12,7 +12,7 @@
 namespace
 {
 	constexpr Pixel black{ 0, 0, 0, 255 };
-	const l3d::Lighting sun_and_sky{ .sun = { .direction = { -1.0f, -0.6f, -1.0f }, .illuminance = { 1.5f, 1.5f, 1.5f } }, .sky_color = { 0.1f, 0.1f, 0.1f } };
+	const l3d::Lighting sun_and_sky{ .sun = { .direction = { -1.0f, -0.6f, -1.0f }, .illuminance = { 1.5f, 1.5f, 1.5f } }, .sky = l3d::Sky::Uniform({ 0.1f, 0.1f, 0.1f }) };
 	const l3d::Transform in_front_of_the_camera{ .position = { 0.0f, 0.0f, -2.0f } };
 
 	/* A folder that is deleted at the end of the test */
@@ -261,7 +261,7 @@ TEST(Gltf, LoadGltf_WithAnAlphaMask_ComparesTheCutoffWithTheTextureTimesTheFacto
 		.material = R"({ "alphaMode": "MASK", "alphaCutoff": 0.4, "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 }, "baseColorFactor": [1, 1, 1, 0.5] } })",
 	};
 	SceneTest test{};
-	test.scene.lighting = { .sun = { .illuminance = {} }, .sky_color = { 1.0f, 1.0f, 1.0f } };
+	test.scene.lighting = { .sun = { .illuminance = {} }, .sky = l3d::Sky::Uniform({ 1.0f, 1.0f, 1.0f }) };
 
 	const l3d::GltfResult result = l3d::LoadGltf(test.scene, file.WriteTo(folder));
 	ASSERT_TRUE(result.model.has_value()) << result.error;

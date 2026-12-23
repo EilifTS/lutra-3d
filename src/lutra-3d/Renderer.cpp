@@ -1,5 +1,6 @@
 #include <lutra-3d/Renderer.h>
 #include <lutra-math/Matrix.h>
+#include <algorithm>
 #include <cmath>
 
 #include "shaders/Culling.cs.h"
@@ -8,6 +9,11 @@
 #include "shaders/GeometryCutout.ps.h"
 #include "shaders/Lighting.ps.h"
 #include "shaders/Lighting.vs.h"
+#include "shaders/ShadowMap.ps.h"
+#include "shaders/ShadowMap.vs.h"
+#include "shaders/ShadowMapCutout.ps.h"
+#include "shaders/ShadowMapCutout.vs.h"
+#include "shaders/SkyWeights.cs.h"
 #include "shaders/Tonemapping.ps.h"
 #include "shaders/Tonemapping.vs.h"
 
@@ -17,23 +23,50 @@ namespace l3d
 	static constexpr lgx::TextureFormat normal_roughness_occlusion_format = lgx::TextureFormat::RGBA16Float;
 	static constexpr lgx::TextureFormat light_format = lgx::TextureFormat::RGBA16Float;
 
+	/* As in LightingParameters.hlsli */
+	static constexpr u32 shadow_map_size = 2048;
+	static constexpr u32 shadow_map_border = 8;
+
+	/* As in Scene.hlsli */
+	static constexpr u32 camera_view = 0;
+	static constexpr u32 first_cascade_view = 1;
+
+	/* As in Sky.hlsli */
+	static constexpr u32 sky_weights_width = 64;
+	static constexpr u32 sky_weights_height = 16;
+
 	/* As laid out in Scene.hlsli */
 	struct GpuView
 	{
 		lma::mat4 clip_from_relative{};
 		lma::vec4 camera_position{};
-		lma::vec4 ray_forward{};
+	};
+	static_assert(sizeof(GpuView) == 80);
+
+	/* As laid out in LightingParameters.hlsli */
+	struct GpuLighting
+	{
+		lma::vec3 ray_forward{};
+		float near_plane{};
 		lma::vec4 ray_right{};
 		lma::vec4 ray_down{};
-		lma::vec4 direction_to_sun{};
-		lma::vec4 sun_illuminance{};
-		lma::vec4 sky_color{};
+		lma::vec3 direction_to_sun{};
+		float shadow_distance{};
+		lma::vec3 sun_illuminance{};
+		u32 sky_weights_texture{};
+		lma::vec4 sky_zenith{};
+		lma::vec4 sky_horizon{};
+		lma::vec4 sky_ground{};
+		std::array<u32, 4> shadow_maps{};
+		std::array<float, 4> shadow_texel_sizes{};
 	};
-	static_assert(sizeof(GpuView) == 176);
+	static_assert(sizeof(GpuLighting) == 160);
 
 	struct CullingConstants
 	{
 		u32 view_buffer{};
+		u32 view_index{};
+		u32 plane_count{};
 		u32 instance_buffer{};
 		u32 candidate_buffer{};
 		u32 draw_box_buffer{};
@@ -45,6 +78,7 @@ namespace l3d
 	struct GeometryConstants
 	{
 		u32 view_buffer{};
+		u32 view_index{};
 		u32 vertex_buffer{};
 		u32 material_buffer{};
 		u32 instance_buffer{};
@@ -54,6 +88,7 @@ namespace l3d
 	struct LightingConstants
 	{
 		u32 view_buffer{};
+		u32 lighting_buffer{};
 		u32 base_color_metallic_texture{};
 		u32 normal_roughness_occlusion_texture{};
 		u32 depth_texture{};
@@ -83,11 +118,26 @@ namespace l3d
 		return lgx::GraphicsPipeline(ctx, info);
 	}
 
+	/* Both sides of a triangle cast shadows, whatever the material is, so that nothing shines through an open mesh. The
+	   depth is clamped to keep what is between the sun and the area that the shadow map covers. */
+	static lgx::GraphicsPipeline create_shadow_pipeline(lgx::GraphicsContext& ctx, lgx::ShaderCode vs_code, lgx::ShaderCode ps_code)
+	{
+		return lgx::GraphicsPipeline(ctx, {
+			.vs_code = vs_code,
+			.ps_code = ps_code,
+			.ds_info = { .depth_enabled = true, .depth_clamp_enabled = true },
+			.color_formats = {},
+			.push_constant_size = sizeof(GeometryConstants),
+		});
+	}
+
 	Renderer::Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format)
 		: culling_pipeline(ctx, {
 			.cs_code = Culling_cs,
 			.push_constant_size = sizeof(CullingConstants),
 		})
+		, shadow_pipeline(create_shadow_pipeline(ctx, ShadowMap_vs, ShadowMap_ps))
+		, cutout_shadow_pipeline(create_shadow_pipeline(ctx, ShadowMapCutout_vs, ShadowMapCutout_ps))
 		, lighting_pipeline(ctx, {
 			.vs_code = Lighting_vs,
 			.ps_code = Lighting_ps,
@@ -102,7 +152,8 @@ namespace l3d
 			.push_constant_size = sizeof(TonemappingConstants),
 		})
 		, is_target_srgb(target_format == lgx::TextureFormat::RGBA8Srgb)
-		, view_buffer(ctx, sizeof(GpuView), lgx::BufferType::StorageBuffer)
+		, view_buffer(ctx, (1 + cascade_count) * sizeof(GpuView), lgx::BufferType::StorageBuffer)
+		, lighting_buffer(ctx, sizeof(GpuLighting), lgx::BufferType::StorageBuffer)
 	{
 		for (const bool is_cutout : { false, true })
 		{
@@ -113,7 +164,33 @@ namespace l3d
 			}
 		}
 
+		for (lgx::DepthStencilBuffer& shadow_map : shadow_maps)
+		{
+			shadow_map = lgx::DepthStencilBuffer(ctx, shadow_map_size, shadow_map_size, lgx::DepthStencilFormat::D32);
+		}
+
+		CreateSkyWeights(ctx);
 		CreateRenderTargets(ctx, width, height);
+	}
+
+	void Renderer::CreateSkyWeights(lgx::GraphicsContext& ctx)
+	{
+		sky_weights = lgx::Texture(ctx, {
+			.width = sky_weights_width,
+			.height = sky_weights_height,
+			.format = lgx::TextureFormat::RGBA16Float,
+			.storage = true,
+		});
+		const u32 image_index = sky_weights.StorageIndex();
+		lgx::ComputePipeline pipeline(ctx, { .cs_code = SkyWeights_cs, .push_constant_size = sizeof(image_index) });
+
+		constexpr u32 group_size = 8;
+		lgx::CommandBuffer cmd_buf(ctx);
+		cmd_buf.BindPipeline(pipeline);
+		cmd_buf.PushConstants(&image_index, sizeof(image_index));
+		cmd_buf.Dispatch(sky_weights_width / group_size, sky_weights_height / group_size, 1);
+		cmd_buf.Barrier(sky_weights, lgx::ResourceUsage::ComputeWrite, lgx::ResourceUsage::ShaderRead);
+		lgx::SubmitAndWait(ctx, cmd_buf);
 	}
 
 	void Renderer::Resize(lgx::GraphicsContext& ctx, u32 width, u32 height)
@@ -132,8 +209,20 @@ namespace l3d
 
 	void Renderer::Render(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera, lgx::TextureView target)
 	{
-		UploadView(cmd_buf, camera, scene.lighting);
-		PickVisibleInstances(cmd_buf, scene);
+		const Sun& sun = scene.lighting.sun;
+		UploadViews(cmd_buf, camera, sun, scene.lighting.sky);
+
+		const bool has_sunlight = sun.illuminance.x() > 0.0f || sun.illuminance.y() > 0.0f || sun.illuminance.z() > 0.0f;
+		if (has_sunlight && sun.shadow_distance > 0.0f)
+		{
+			for (u32 cascade = 0; cascade < cascade_count; cascade++)
+			{
+				PickVisibleInstances(cmd_buf, scene, first_cascade_view + cascade);
+				RenderShadowMap(cmd_buf, scene, cascade);
+			}
+		}
+
+		PickVisibleInstances(cmd_buf, scene, camera_view);
 		RenderGeometry(cmd_buf, scene);
 		RenderLight(cmd_buf);
 		RenderTonemapped(cmd_buf, camera.exposure, target);
@@ -144,48 +233,146 @@ namespace l3d
 		return { matrix[index], matrix[4 + index], matrix[8 + index] };
 	}
 
-	/* The depth is the near plane divided by the distance, which goes from 1 to 0 at an infinite distance. That spreads
-	   the precision of floats evenly over the distances. */
-	static GpuView create_view(const Camera& camera, float aspect_ratio, const Lighting& lighting)
+	/* The rays go to one unit in front of the camera: to the middle of the image, and from there to its edges */
+	struct CameraRays
+	{
+		lma::vec3 forward{};
+		lma::vec3 right{};
+		lma::vec3 down{};
+	};
+
+	static CameraRays get_rays(const Camera& camera, float aspect_ratio)
 	{
 		const lma::mat4 rotation = camera.rotation.ToMat4();
-		const lma::vec3 right = column(rotation, 0);
-		const lma::vec3 up = column(rotation, 1);
-		const lma::vec3 forward = -column(rotation, 2);
-
 		const float half_height = std::tan(0.5f * camera.vertical_field_of_view.ToRadians());
-		const float half_width = half_height * aspect_ratio;
-		const lma::vec3 clip_x = right / half_width;
-		const lma::vec3 clip_y = -up / half_height;
+		return {
+			.forward = -column(rotation, 2),
+			.right = column(rotation, 0) * (half_height * aspect_ratio),
+			.down = -column(rotation, 1) * half_height,
+		};
+	}
 
+	/* The depth is the near plane divided by the distance, which goes from 1 to 0 at an infinite distance. That spreads
+	   the precision of floats evenly over the distances. */
+	static GpuView create_camera_view(const Camera& camera, const CameraRays& rays)
+	{
+		const lma::vec3 clip_x = rays.right / lma::vec3::Dot(rays.right, rays.right);
+		const lma::vec3 clip_y = rays.down / lma::vec3::Dot(rays.down, rays.down);
 		return {
 			.clip_from_relative = {
 				clip_x.x(), clip_x.y(), clip_x.z(), 0.0f,
 				clip_y.x(), clip_y.y(), clip_y.z(), 0.0f,
 				0.0f, 0.0f, 0.0f, camera.near_plane,
-				forward.x(), forward.y(), forward.z(), 0.0f,
+				rays.forward.x(), rays.forward.y(), rays.forward.z(), 0.0f,
 			},
 			.camera_position = { camera.position, 0.0f },
-			.ray_forward = { forward, 0.0f },
-			.ray_right = { right * half_width, 0.0f },
-			.ray_down = { -up * half_height, 0.0f },
-			.direction_to_sun = { -lighting.sun.direction.GetNormalized(), 0.0f },
-			.sun_illuminance = { lighting.sun.illuminance, 0.0f },
-			.sky_color = { lighting.sky_color, 0.0f },
 		};
 	}
 
-	void Renderer::UploadView(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Lighting& lighting)
+	/* What a shadow map covers, relative to the camera */
+	struct ShadowArea
 	{
-		const float aspect_ratio = static_cast<float>(Width()) / static_cast<float>(Height());
-		const GpuView view = create_view(camera, aspect_ratio, lighting);
+		lma::vec3 center{};
+		float texel_size{};
+	};
 
-		cmd_buf.Barrier(view_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::TransferDst);
-		cmd_buf.ScheduleUpload(&view, sizeof(view), view_buffer);
-		cmd_buf.Barrier(view_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
+	/* Around everything that the camera sees up to a distance. The size does not change when the camera turns, which would
+	   make the edges of the shadows flicker. */
+	static ShadowArea get_shadow_area(const CameraRays& rays, float distance)
+	{
+		/* The smallest sphere around a pyramid touches its top and the corners of its base, or only the corners if the
+		   pyramid is wide */
+		const float corner_distance_squared = lma::vec3::Dot(rays.right, rays.right) + lma::vec3::Dot(rays.down, rays.down);
+		const float center_distance = std::min(0.5f * (1.0f + corner_distance_squared), 1.0f);
+		const float radius = std::max(center_distance, std::sqrt(corner_distance_squared));
+		return {
+			.center = rays.forward * (center_distance * distance),
+			.texel_size = 2.0f * radius * distance / static_cast<float>(shadow_map_size - 2 * shadow_map_border),
+		};
 	}
 
-	void Renderer::PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene)
+	/* The closest offset to a wanted one from the camera, where the texels are at the same places in the scene as they were
+	   for the last position of the camera. Doubles keep it exact far away from the origin. */
+	static float snap_to_texels(const lma::vec3& axis, const lma::vec3& camera_position, float wanted_offset, float texel_size)
+	{
+		double camera_offset = 0.0;
+		for (int i = 0; i < 3; i++)
+		{
+			camera_offset += static_cast<double>(axis[i]) * camera_position[i];
+		}
+		const double snapped_offset = std::round((camera_offset + wanted_offset) / texel_size) * texel_size;
+		return static_cast<float>(snapped_offset - camera_offset);
+	}
+
+	/* Looks along the sunlight. The depth goes from 1 on the side of the sun to 0 on the other. */
+	static GpuView create_shadow_view(const Camera& camera, const ShadowArea& area, const lma::vec3& direction_to_sun)
+	{
+		const bool is_sun_near_zenith = std::abs(direction_to_sun.y()) > 0.9f;
+		const lma::vec3 other_direction = is_sun_near_zenith ? lma::vec3(1.0f, 0.0f, 0.0f) : lma::vec3(0.0f, 1.0f, 0.0f);
+		const lma::vec3 right = lma::vec3::Cross(other_direction, direction_to_sun).GetNormalized();
+		const lma::vec3 up = lma::vec3::Cross(direction_to_sun, right);
+
+		const float half_size = 0.5f * static_cast<float>(shadow_map_size) * area.texel_size;
+		const float center_x = snap_to_texels(right, camera.position, lma::vec3::Dot(right, area.center), area.texel_size);
+		const float center_y = snap_to_texels(up, camera.position, lma::vec3::Dot(up, area.center), area.texel_size);
+		const float center_z = lma::vec3::Dot(direction_to_sun, area.center);
+
+		const lma::vec3 clip_x = right / half_size;
+		const lma::vec3 clip_y = up / half_size;
+		const lma::vec3 clip_z = direction_to_sun / (2.0f * half_size);
+		return {
+			.clip_from_relative = {
+				clip_x.x(), clip_x.y(), clip_x.z(), -center_x / half_size,
+				clip_y.x(), clip_y.y(), clip_y.z(), -center_y / half_size,
+				clip_z.x(), clip_z.y(), clip_z.z(), 0.5f - center_z / (2.0f * half_size),
+				0.0f, 0.0f, 0.0f, 1.0f,
+			},
+			.camera_position = { camera.position, 0.0f },
+		};
+	}
+
+	void Renderer::UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky)
+	{
+		const float aspect_ratio = static_cast<float>(Width()) / static_cast<float>(Height());
+		const CameraRays rays = get_rays(camera, aspect_ratio);
+		const lma::vec3 direction_to_sun = -sun.direction.GetNormalized();
+		GpuLighting lighting{
+			.ray_forward = rays.forward,
+			.near_plane = camera.near_plane,
+			.ray_right = { rays.right, 0.0f },
+			.ray_down = { rays.down, 0.0f },
+			.direction_to_sun = direction_to_sun,
+			.shadow_distance = sun.shadow_distance,
+			.sun_illuminance = sun.illuminance,
+			.sky_weights_texture = sky_weights.Index(),
+			.sky_zenith = { sky.zenith, 0.0f },
+			.sky_horizon = { sky.horizon, 0.0f },
+			.sky_ground = { sky.ground, 0.0f },
+		};
+
+		std::array<GpuView, 1 + cascade_count> views{};
+		views[camera_view] = create_camera_view(camera, rays);
+		constexpr float distance_ratio = 3.0f;
+		float distance = sun.shadow_distance;
+		for (u32 i = 0; i < cascade_count; i++)
+		{
+			const u32 cascade = cascade_count - 1 - i;
+			const ShadowArea area = get_shadow_area(rays, distance);
+			views[first_cascade_view + cascade] = create_shadow_view(camera, area, direction_to_sun);
+			lighting.shadow_maps[cascade] = shadow_maps[cascade].Index();
+			lighting.shadow_texel_sizes[cascade] = area.texel_size;
+			distance /= distance_ratio;
+		}
+
+		cmd_buf.Barrier(view_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::TransferDst);
+		cmd_buf.Barrier(lighting_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::TransferDst);
+		cmd_buf.ScheduleUpload(views.data(), sizeof(views), view_buffer);
+		cmd_buf.ScheduleUpload(&lighting, sizeof(lighting), lighting_buffer);
+		cmd_buf.Barrier(view_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
+		cmd_buf.Barrier(lighting_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
+	}
+
+	void Renderer::PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index)
 	{
 		if (scene.candidate_count == 0)
 		{
@@ -199,8 +386,13 @@ namespace l3d
 		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ComputeReadWrite);
 		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeWrite);
 
+		/* What is nearer to the sun than the area of a shadow map still casts shadows on it */
+		constexpr u32 all_planes = 6;
+		constexpr u32 all_but_the_near_plane = 5;
 		const CullingConstants constants{
 			.view_buffer = view_buffer.Index(),
+			.view_index = view_index,
+			.plane_count = view_index == camera_view ? all_planes : all_but_the_near_plane,
 			.instance_buffer = scene.instance_buffer.Current().Index(),
 			.candidate_buffer = scene.candidate_buffer.Current().Index(),
 			.draw_box_buffer = scene.draw_box_buffer.Current().Index(),
@@ -215,6 +407,41 @@ namespace l3d
 
 		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::IndirectRead);
 		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ComputeWrite, lgx::ResourceUsage::ShaderRead);
+	}
+
+	void Renderer::DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index)
+	{
+		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
+		const GeometryConstants constants{
+			.view_buffer = view_buffer.Index(),
+			.view_index = view_index,
+			.vertex_buffer = scene.vertex_buffer.Current().Index(),
+			.material_buffer = scene.material_buffer.Current().Index(),
+			.instance_buffer = scene.instance_buffer.Current().Index(),
+			.visible_instance_buffer = scene.visible_instance_buffer.Current().Index(),
+		};
+
+		for (const Scene::DrawRange& range : scene.draw_ranges)
+		{
+			lgx::GraphicsPipeline& pipeline_for_shadows = range.surface_type.is_cutout ? cutout_shadow_pipeline : shadow_pipeline;
+			cmd_buf.BindPipeline(view_index == camera_view ? geometry_pipelines[range.surface_type.Index()] : pipeline_for_shadows);
+			cmd_buf.PushConstants(&constants, sizeof(constants));
+			cmd_buf.DrawIndexedIndirect(scene.draw_arguments_buffer.Current(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
+		}
+	}
+
+	void Renderer::RenderShadowMap(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 cascade)
+	{
+		lgx::DepthStencilBuffer& shadow_map = shadow_maps[cascade];
+		cmd_buf.Barrier(shadow_map, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::DepthAttachment);
+		cmd_buf.BeginRendering({
+			.depth_target = { .view = shadow_map.DefaultView(), .clear_depth = 0.0f },
+			.width = shadow_map_size,
+			.height = shadow_map_size,
+		});
+		DrawVisibleInstances(cmd_buf, scene, first_cascade_view + cascade);
+		cmd_buf.EndRendering();
+		cmd_buf.Barrier(shadow_map, lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::ShaderRead);
 	}
 
 	void Renderer::RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene)
@@ -234,21 +461,7 @@ namespace l3d
 			.width = Width(),
 			.height = Height(),
 		});
-		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
-
-		const GeometryConstants constants{
-			.view_buffer = view_buffer.Index(),
-			.vertex_buffer = scene.vertex_buffer.Current().Index(),
-			.material_buffer = scene.material_buffer.Current().Index(),
-			.instance_buffer = scene.instance_buffer.Current().Index(),
-			.visible_instance_buffer = scene.visible_instance_buffer.Current().Index(),
-		};
-		for (const Scene::DrawRange& range : scene.draw_ranges)
-		{
-			cmd_buf.BindPipeline(geometry_pipelines[range.surface_type_index]);
-			cmd_buf.PushConstants(&constants, sizeof(constants));
-			cmd_buf.DrawIndexedIndirect(scene.draw_arguments_buffer.Current(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
-		}
+		DrawVisibleInstances(cmd_buf, scene, camera_view);
 		cmd_buf.EndRendering();
 
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
@@ -274,6 +487,7 @@ namespace l3d
 	{
 		const LightingConstants constants{
 			.view_buffer = view_buffer.Index(),
+			.lighting_buffer = lighting_buffer.Index(),
 			.base_color_metallic_texture = base_color_metallic.Index(),
 			.normal_roughness_occlusion_texture = normal_roughness_occlusion.Index(),
 			.depth_texture = depth.Index(),

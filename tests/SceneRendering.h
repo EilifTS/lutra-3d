@@ -5,6 +5,7 @@
 #include <lutra-3d/Scene.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
+#include <lutra-gfx/Image.h>
 #include <lutra-gfx/RenderTarget.h>
 #include <array>
 #include <cstdint>
@@ -83,6 +84,20 @@ struct SceneTest
 
 	RenderedImage Render() { return RenderImage(ctx, renderer, scene, camera); }
 };
+
+/* The pixels are in rows from the top left */
+inline lgx::Image CreateImage(u32 width, u32 height, const std::vector<Pixel>& pixels)
+{
+	lgx::Image image(width, height);
+	for (u32 i = 0; i < width * height; i++)
+	{
+		image.SetData(4 * i, static_cast<char>(pixels[i].r));
+		image.SetData(4 * i + 1, static_cast<char>(pixels[i].g));
+		image.SetData(4 * i + 2, static_cast<char>(pixels[i].b));
+		image.SetData(4 * i + 3, static_cast<char>(pixels[i].a));
+	}
+	return image;
+}
 
 struct Square
 {

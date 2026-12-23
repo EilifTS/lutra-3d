@@ -67,10 +67,19 @@ float2 IntegrateEnvironmentBrdf(float roughness, float n_dot_v)
     return float2(-1.04, 1.04) * a + r.zw;
 }
 
-// The light that is reflected to the viewer from a sky with the same color everywhere. Light that bounces several times
-// within a rough surface is included, as in "A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting"
-// by Carmelo Fdez-Aguera, so that a white surface is exactly as bright as the sky.
-float3 ReflectUniformSky(Surface surface, float3 to_viewer, float3 sky_color)
+// The direction that most of the reflected light comes from. Rough surfaces reflect less at low angles, which moves it
+// towards the normal, as in "Moving Frostbite to Physically Based Rendering" by Sebastien Lagarde and Charles de Rousiers.
+float3 GetMainReflection(Surface surface, float3 to_viewer)
+{
+    const float smoothness = 1.0 - surface.roughness;
+    const float share_of_mirror = smoothness * (sqrt(smoothness) + surface.roughness);
+    return normalize(lerp(surface.normal, reflect(-to_viewer, surface.normal), share_of_mirror));
+}
+
+// The light that is reflected to the viewer from everywhere around the surface. Light that bounces several times within a
+// rough surface is included, as in "A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting" by Carmelo
+// Fdez-Aguera, so that a white surface is exactly as bright as surroundings with the same color everywhere.
+float3 ReflectSurroundings(Surface surface, float3 to_viewer, float3 reflected_light, float3 diffuse_light)
 {
     const float n_dot_v = saturate(dot(surface.normal, to_viewer));
     const float2 scale_and_offset = IntegrateEnvironmentBrdf(surface.roughness, n_dot_v);
@@ -81,9 +90,8 @@ float3 ReflectUniformSky(Surface surface, float3 to_viewer, float3 sky_color)
     const float3 average_fresnel = specular_color + (1.0 - specular_color) / 21.0;
     const float3 more_bounces = single_bounce * average_fresnel / (1.0 - average_fresnel * missing_energy) * missing_energy;
 
-    const float3 specular = single_bounce + more_bounces;
-    const float3 diffuse = (1.0 - specular) * DiffuseColor(surface);
-    return (diffuse + specular) * sky_color;
+    const float3 diffuse = (1.0 - single_bounce - more_bounces) * DiffuseColor(surface);
+    return single_bounce * reflected_light + (more_bounces + diffuse) * diffuse_light;
 }
 
 #endif

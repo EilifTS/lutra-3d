@@ -1,0 +1,43 @@
+#include "Scene.hlsli"
+#include "SurfaceTextures.hlsli"
+
+[[vk::push_constant]]
+GeometryConstants constants;
+
+struct Varyings
+{
+    float4 position : SV_Position;
+#ifdef IS_CUTOUT
+    float2 texture_coordinates : TEXCOORD0;
+    nointerpolation uint material_index : TEXCOORD1;
+#endif
+};
+
+// The ids include the vertex offset and first instance of the draw
+Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
+{
+    const View view = view_buffers[constants.view_buffer][constants.view_index];
+    const Vertex vertex = vertex_buffers[constants.vertex_buffer][vertex_id];
+    const uint instance_index = index_buffers[constants.visible_instance_buffer][instance_id];
+    const Instance instance = instance_buffers[constants.instance_buffer][instance_index];
+
+    Varyings output;
+    output.position = mul(view.clip_from_relative, float4(GetRelativePosition(vertex, instance, view), 1.0));
+#ifdef IS_CUTOUT
+    output.texture_coordinates = vertex.texture_coordinates;
+    output.material_index = instance.material_index;
+#endif
+    return output;
+}
+
+// Only the depth is kept
+void PS(Varyings input)
+{
+#ifdef IS_CUTOUT
+    const Material material = material_buffers[constants.material_buffer][input.material_index];
+    if (SampleTexture(material.base_color_texture, input.texture_coordinates).a < material.alpha_cutoff)
+    {
+        discard;
+    }
+#endif
+}

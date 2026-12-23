@@ -66,8 +66,9 @@ namespace l3d
 		   not again before that command buffer has been submitted. */
 		void UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
-		/* The number of instances in the last Render of the scene. The others were outside of its view. This waits for the
-		   GPU, so it is only for tests and tools, and the command buffer has to be submitted first. */
+		/* The number of instances in the last Render of the scene, without those that are only in its shadows. The others
+		   were outside of its view. This waits for the GPU, so it is only for tests and tools, and the command buffer has to
+		   be submitted first. */
 		u32 CountDrawnInstances(lgx::GraphicsContext& ctx);
 
 		/* Used by the next Render, without an upload */
@@ -168,13 +169,14 @@ namespace l3d
 
 			static constexpr u32 count = 4;
 			u32 Index() const { return (is_cutout ? 1 : 0) + (is_double_sided ? 2 : 0); }
+			static SurfaceType FromIndex(u32 index) { return { .is_cutout = index % 2 == 1, .is_double_sided = index / 2 == 1 }; }
 		};
 		static SurfaceType GetSurfaceType(const Material& material);
 
 		/* The draws with the same type of surface, which follow each other. Each draws every visible instance of one mesh. */
 		struct DrawRange
 		{
-			u32 surface_type_index{};
+			SurfaceType surface_type{};
 			u32 first_draw{};
 			u32 draw_count{};
 		};
@@ -220,7 +222,7 @@ namespace l3d
 		std::vector<DrawRange> draw_ranges{};
 		u32 draw_count{};
 
-		/* Written by the renderer. The indices of the visible instances of a draw start at its first instance. */
+		/* Written by the renderer, for one view after the other. The indices of the visible instances of a draw start at its first instance. */
 		GrowingBuffer draw_arguments_buffer;
 		GrowingBuffer visible_instance_buffer;
 	};

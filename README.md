@@ -64,6 +64,16 @@ if (image.Load("bricks.jpg"))
 
 The content is `Values` for textures that are not colors, such as normals and roughness.
 
+The sun and the sky light the scene, and can be changed at any time:
+
+```cpp
+scene.lighting.sun = { .direction = { -0.4f, -1.0f, -0.6f }, .illuminance = { 3.0f, 2.8f, 2.5f }, .shadow_distance = 50.0f };
+scene.lighting.sky = { .zenith = { 0.3f, 0.4f, 0.7f }, .horizon = { 0.6f, 0.7f, 0.85f }, .ground = { 0.2f, 0.2f, 0.2f } };
+```
+
+Everything casts shadows up to `shadow_distance` from the camera. They are sharper the shorter it is, and zero turns them
+off, which saves time. `l3d::Sky::Uniform` makes a sky with a single color.
+
 `samples/sample1.cpp` is a complete program.
 
 ## Loading glTF files

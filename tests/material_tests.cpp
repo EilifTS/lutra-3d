@@ -14,25 +14,11 @@ namespace
 	constexpr Pixel blue{ 0, 0, 255, 255 };
 
 	const l3d::Sun no_sun{ .illuminance = {} };
-	const l3d::Lighting only_sun{ .sun = { .direction = { 0.0f, 0.0f, -1.0f }, .illuminance = { 1.0f, 1.0f, 1.0f } }, .sky_color = {} };
-	const l3d::Lighting only_sun_from_the_top_right{ .sun = { .direction = { -1.0f, -0.6f, -1.0f }, .illuminance = { 2.0f, 2.0f, 2.0f } }, .sky_color = {} };
+	const l3d::Lighting only_sun{ .sun = { .direction = { 0.0f, 0.0f, -1.0f }, .illuminance = { 1.0f, 1.0f, 1.0f } }, .sky = l3d::Sky::Uniform({}) };
+	const l3d::Lighting only_sun_from_the_top_right{ .sun = { .direction = { -1.0f, -0.6f, -1.0f }, .illuminance = { 2.0f, 2.0f, 2.0f } }, .sky = l3d::Sky::Uniform({}) };
 
 	const l3d::Transform in_front_of_the_camera{ .position = { 0.0f, 0.0f, -2.0f } };
 	const l3d::Transform turned_around{ .position = { 0.0f, 0.0f, -2.0f }, .rotation = lma::quat::RotationY(static_cast<float>(lma::pi)) };
-
-	/* The pixels are in rows from the top left */
-	lgx::Image CreateImage(u32 width, u32 height, const std::vector<Pixel>& pixels)
-	{
-		lgx::Image image(width, height);
-		for (u32 i = 0; i < width * height; i++)
-		{
-			image.SetData(4 * i, static_cast<char>(pixels[i].r));
-			image.SetData(4 * i + 1, static_cast<char>(pixels[i].g));
-			image.SetData(4 * i + 2, static_cast<char>(pixels[i].b));
-			image.SetData(4 * i + 3, static_cast<char>(pixels[i].a));
-		}
-		return image;
-	}
 
 	l3d::TextureHandle AddPlainTexture(l3d::Scene& scene, const Pixel& pixel, l3d::TextureContent content)
 	{
@@ -184,7 +170,7 @@ TEST(Material, NormalScaleOfZero_LeavesTheNormalOfTheMesh)
 
 TEST(Material, OcclusionTexture_DarkensTheSkylight)
 {
-	const RenderedImage image = RenderSquare({ .sun = no_sun, .sky_color = { 0.5f, 0.5f, 0.5f } }, [](l3d::Scene& scene)
+	const RenderedImage image = RenderSquare({ .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.5f, 0.5f, 0.5f }) }, [](l3d::Scene& scene)
 		{
 			/* In red, and with the strength it lets half of the light through */
 			return l3d::Material{ .occlusion_texture = AddPlainTexture(scene, { 95, 255, 255, 255 }, l3d::TextureContent::Values), .occlusion_strength = 0.8f };
@@ -192,7 +178,7 @@ TEST(Material, OcclusionTexture_DarkensTheSkylight)
 
 	/* A white surface reflects as much as the sky gives it */
 	SceneTest darker_sky{};
-	darker_sky.scene.lighting = { .sun = no_sun, .sky_color = { 0.249f, 0.249f, 0.249f } };
+	darker_sky.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.249f, 0.249f, 0.249f }) };
 	ExpectNear(image.Middle(), darker_sky.Render().Middle(), 1);
 }
 
@@ -209,14 +195,14 @@ TEST(Material, OcclusionTexture_DoesNotAffectTheSun)
 
 TEST(Material, Emissive_IsAddedToTheReflectedLight)
 {
-	const l3d::Lighting lighting{ .sun = no_sun, .sky_color = { 0.0f, 0.2f, 0.0f } };
+	const l3d::Lighting lighting{ .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.0f, 0.2f, 0.0f }) };
 	const RenderedImage image = RenderSquare(lighting, [](l3d::Scene& scene)
 		{
 			return l3d::Material{ .emissive = { 0.8f, 0.0f, 0.8f }, .emissive_texture = AddPlainTexture(scene, { 188, 255, 0, 255 }, l3d::TextureContent::Color) };
 		});
 
 	SceneTest colored_sky{};
-	colored_sky.scene.lighting = { .sun = no_sun, .sky_color = { 0.402f, 0.2f, 0.0f } };
+	colored_sky.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.402f, 0.2f, 0.0f }) };
 	ExpectNear(image.Middle(), colored_sky.Render().Middle(), 1);
 }
 

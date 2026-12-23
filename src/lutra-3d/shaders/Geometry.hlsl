@@ -1,15 +1,9 @@
 #include "Octahedral.hlsli"
 #include "Scene.hlsli"
+#include "SurfaceTextures.hlsli"
 
 [[vk::push_constant]]
-struct
-{
-    uint view_buffer;
-    uint vertex_buffer;
-    uint material_buffer;
-    uint instance_buffer;
-    uint visible_instance_buffer;
-} constants;
+GeometryConstants constants;
 
 struct Varyings
 {
@@ -30,15 +24,13 @@ struct GBuffer
 // The ids include the vertex offset and first instance of the draw
 Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
 {
-    const View view = view_buffers[constants.view_buffer][0];
+    const View view = view_buffers[constants.view_buffer][constants.view_index];
     const Vertex vertex = vertex_buffers[constants.vertex_buffer][vertex_id];
     const uint instance_index = index_buffers[constants.visible_instance_buffer][instance_id];
     const Instance instance = instance_buffers[constants.instance_buffer][instance_index];
 
     const float3x3 rotation_and_scale = GetRotationAndScale(instance);
-
-    // Subtracted from each other first, since both are large far away from the origin
-    const float3 relative_position = mul(rotation_and_scale, float3(vertex.position[0], vertex.position[1], vertex.position[2])) + (GetTranslation(instance) - view.camera_position);
+    const float3 relative_position = GetRelativePosition(vertex, instance, view);
 
     // The cofactor matrix, which keeps normals perpendicular to a surface that is scaled more along one axis than another
     const float3x3 normal_matrix = float3x3(
@@ -53,21 +45,6 @@ Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
     output.texture_coordinates = vertex.texture_coordinates;
     output.material_index = instance.material_index;
     return output;
-}
-
-static const uint no_texture = 0xFFFFFFFF;
-
-// White without a texture
-float4 SampleTexture(uint packed_texture, float2 texture_coordinates)
-{
-    if (packed_texture == no_texture)
-    {
-        return 1.0;
-    }
-
-    const uint texture_index = packed_texture & 0xFFFF;
-    const uint sampler_index = packed_texture >> 16;
-    return lgx::textures_2d[NonUniformResourceIndex(texture_index)].Sample(lgx::samplers[NonUniformResourceIndex(sampler_index)], texture_coordinates);
 }
 
 // Turns a direction in a normal texture into one in the scene. The directions that the texture goes in come from how the

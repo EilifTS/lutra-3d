@@ -7,7 +7,7 @@
 namespace
 {
 	constexpr Pixel black{ 0, 0, 0, 255 };
-	const l3d::Lighting only_sun{ .sun = { .direction = { 0.0f, 0.0f, -1.0f }, .illuminance = { 1.0f, 1.0f, 1.0f } }, .sky_color = {} };
+	const l3d::Lighting only_sun{ .sun = { .direction = { 0.0f, 0.0f, -1.0f }, .illuminance = { 1.0f, 1.0f, 1.0f }, .shadow_distance = 0.0f }, .sky = l3d::Sky::Uniform({}) };
 
 	/* The number of instances that are drawn of a square with this transform */
 	u32 CountDrawnSquares(SceneTest& test, const l3d::Transform& transform)

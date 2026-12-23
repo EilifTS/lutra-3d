@@ -454,9 +454,9 @@ namespace l3d
 
 			const u32 draw_index = static_cast<u32>(arguments.size());
 			const u32 surface_type_index = group / meshes.SlotCount();
-			if (draw_ranges.empty() || draw_ranges.back().surface_type_index != surface_type_index)
+			if (draw_ranges.empty() || draw_ranges.back().surface_type.Index() != surface_type_index)
 			{
-				draw_ranges.push_back({ .surface_type_index = surface_type_index, .first_draw = draw_index });
+				draw_ranges.push_back({ .surface_type = SurfaceType::FromIndex(surface_type_index), .first_draw = draw_index });
 			}
 			draw_ranges.back().draw_count++;
 

@@ -64,29 +64,28 @@ struct DrawArguments
     uint first_instance;
 };
 
+// Of the camera or of a shadow map
 struct View
 {
     // From positions relative to the camera, along the axes of the scene
     row_major float4x4 clip_from_relative;
 
     float3 camera_position;
-    float unused0;
+    float unused;
+};
 
-    // The direction of a pixel is ray_forward + x * ray_right + y * ray_down, where x and y go from -1 to 1. It has the
-    // length that takes it one unit away from the camera along ray_forward.
-    float3 ray_forward;
-    float unused1;
-    float3 ray_right;
-    float unused2;
-    float3 ray_down;
-    float unused3;
+static const uint camera_view = 0;
+static const uint first_cascade_view = 1;
 
-    float3 direction_to_sun;
-    float unused4;
-    float3 sun_illuminance;
-    float unused5;
-    float3 sky_color;
-    float unused6;
+// The push constants of the shaders that draw instances
+struct GeometryConstants
+{
+    uint view_buffer;
+    uint view_index;
+    uint vertex_buffer;
+    uint material_buffer;
+    uint instance_buffer;
+    uint visible_instance_buffer;
 };
 
 LGX_STORAGE_BUFFERS StructuredBuffer<Vertex> vertex_buffers[];
@@ -103,6 +102,13 @@ float3x3 GetRotationAndScale(Instance instance)
 float3 GetTranslation(Instance instance)
 {
     return float3(instance.transform_rows[0].w, instance.transform_rows[1].w, instance.transform_rows[2].w);
+}
+
+// The two translations are subtracted from each other first, since both are large far away from the origin
+float3 GetRelativePosition(Vertex vertex, Instance instance, View view)
+{
+    const float3 position = float3(vertex.position[0], vertex.position[1], vertex.position[2]);
+    return mul(GetRotationAndScale(instance), position) + (GetTranslation(instance) - view.camera_position);
 }
 
 #endif
