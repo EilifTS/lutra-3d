@@ -1,6 +1,7 @@
 cmake_minimum_required (VERSION 3.28)
 project(lutra-3d LANGUAGES CXX)
 
+option(LUTRA_3D_ENABLE_GLTF "Add the library lutra-3d-gltf, which loads glTF files" ${PROJECT_IS_TOP_LEVEL})
 option(LUTRA_3D_BUILD_SAMPLES "Build samples" ${PROJECT_IS_TOP_LEVEL})
 option(LUTRA_3D_BUILD_TESTS "Build tests" ${PROJECT_IS_TOP_LEVEL})
 
@@ -50,6 +51,11 @@ foreach(SHADER Geometry Lighting Tonemapping)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h)
 endforeach()
 lutra_gfx_compile_shader(${SHADER_DIR}/Geometry.hlsl ps ${SHADER_DIR}/GeometryCutout.ps.h -D IS_CUTOUT)
+
+# Loading of glTF files
+if (LUTRA_3D_ENABLE_GLTF)
+    add_subdirectory(gltf)
+endif()
 
 # Samples
 if (LUTRA_3D_BUILD_SAMPLES)

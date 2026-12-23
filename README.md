@@ -62,10 +62,37 @@ if (image.Load("bricks.jpg"))
 
 The content is `Values` for textures that are not colors, such as normals and roughness.
 
+`samples/sample1.cpp` is a complete program.
+
+## Loading glTF files
+The library `lutra-3d-gltf` loads `.gltf` and `.glb` files into a scene. Projects that use Lutra3D have to turn it on:
+
+```cmake
+set(LUTRA_3D_ENABLE_GLTF ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(lutra-3d)
+target_link_libraries(<Your target> lutra-3d-gltf)
+```
+
+```cpp
+#include <lutra-3d-gltf/Gltf.h>
+
+const l3d::GltfResult result = l3d::LoadGltf(scene, "helmet.gltf");
+if (!result.model)
+{
+    std::cerr << result.error << std::endl;
+    return;
+}
+l3d::AddInstances(scene, *result.model, l3d::Transform{ .position = position }.ToMatrix());
+```
+
+Animations, skins and transparency are among what is not supported yet. `result.warnings` tells what a file has that is not
+shown as it should be.
+
+To look at a file, run the sample `gltf-viewer <path to a file>`.
+
+## Conventions
 The axes are those of glTF: right-handed with y up, and a camera that is not rotated looks along negative z. The front of a
 triangle is where its vertices go counterclockwise.
-
-`samples/sample1.cpp` is a complete program.
 
 ## Building
 ```
