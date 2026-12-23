@@ -46,7 +46,8 @@ namespace l3d
 		void DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index);
 		void RenderShadowMap(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 cascade);
 		void RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene);
-		void RenderLight(lgx::CommandBuffer& cmd_buf, Scene& scene);
+		void RenderSunAndSky(lgx::CommandBuffer& cmd_buf);
+		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, float exposure, lgx::TextureView target);
 
 		lgx::ComputePipeline culling_pipeline{};
@@ -56,6 +57,7 @@ namespace l3d
 		lgx::GraphicsPipeline shadow_pipeline{};
 		lgx::GraphicsPipeline cutout_shadow_pipeline{};
 		lgx::GraphicsPipeline lighting_pipeline{};
+		lgx::GraphicsPipeline local_light_pipeline{};
 		lgx::GraphicsPipeline tonemapping_pipeline{};
 		bool is_target_srgb{};
 

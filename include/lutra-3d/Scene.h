@@ -47,7 +47,7 @@ namespace l3d
 		MaterialHandle AddMaterial(const Material& material);
 		InstanceHandle AddInstance(const Instance& instance);
 
-		/* Every light makes rendering a little slower, also those that are far away */
+		/* The time that a light takes depends on how much of the view its range covers */
 		LightHandle AddLight(const PointLight& light);
 		LightHandle AddLight(const SpotLight& light);
 
@@ -157,7 +157,7 @@ namespace l3d
 			u32 draw_index{};
 		};
 
-		/* A light without a range is not there. As laid out in LocalLights.hlsli. */
+		/* A light without a range is not there. As laid out in LocalLights.hlsl. */
 		struct GpuLight
 		{
 			lma::vec3 position{};

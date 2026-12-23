@@ -9,6 +9,9 @@ struct Surface
     float3 base_color;
     float metallic;
     float roughness;
+
+    // How much of the light from the surroundings reaches it
+    float occlusion;
 };
 
 float3 DiffuseColor(Surface surface)

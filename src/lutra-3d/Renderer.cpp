@@ -9,6 +9,8 @@
 #include "shaders/GeometryCutout.ps.h"
 #include "shaders/Lighting.ps.h"
 #include "shaders/Lighting.vs.h"
+#include "shaders/LocalLights.ps.h"
+#include "shaders/LocalLights.vs.h"
 #include "shaders/ShadowMap.ps.h"
 #include "shaders/ShadowMap.vs.h"
 #include "shaders/ShadowMapCutout.ps.h"
@@ -85,15 +87,27 @@ namespace l3d
 		u32 visible_instance_buffer{};
 	};
 
+	/* As laid out in LitSurface.hlsli */
+	struct GeometryTextures
+	{
+		u32 base_color_metallic{};
+		u32 normal_roughness_occlusion{};
+		u32 depth{};
+	};
+
 	struct LightingConstants
 	{
+		GeometryTextures textures{};
 		u32 view_buffer{};
 		u32 lighting_buffer{};
-		u32 base_color_metallic_texture{};
-		u32 normal_roughness_occlusion_texture{};
-		u32 depth_texture{};
+	};
+
+	struct LocalLightConstants
+	{
+		GeometryTextures textures{};
+		u32 view_buffer{};
+		u32 lighting_buffer{};
 		u32 light_buffer{};
-		u32 light_count{};
 	};
 
 	struct TonemappingConstants
@@ -146,6 +160,15 @@ namespace l3d
 			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(LightingConstants),
+		})
+		, local_light_pipeline(ctx, {
+			.vs_code = LocalLights_vs,
+			.ps_code = LocalLights_ps,
+			.ds_info = { .depth_enabled = true, .depth_test = lgx::DepthTest::FurtherOrEqual, .depth_write_enabled = false },
+			.cull_back_faces = true,
+			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
+			.color_formats = { light_format },
+			.push_constant_size = sizeof(LocalLightConstants),
 		})
 		, tonemapping_pipeline(ctx, {
 			.vs_code = Tonemapping_vs,
@@ -226,7 +249,8 @@ namespace l3d
 
 		PickVisibleInstances(cmd_buf, scene, camera_view);
 		RenderGeometry(cmd_buf, scene);
-		RenderLight(cmd_buf, scene);
+		RenderSunAndSky(cmd_buf);
+		RenderLocalLights(cmd_buf, scene);
 		RenderTonemapped(cmd_buf, camera.exposure, target);
 	}
 
@@ -451,7 +475,7 @@ namespace l3d
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
 		cmd_buf.Barrier(normal_roughness_occlusion, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
-		cmd_buf.Barrier(depth, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::DepthAttachment);
+		cmd_buf.Barrier(depth, lgx::ResourceUsage::DepthRead, lgx::ResourceUsage::DepthAttachment);
 
 		cmd_buf.BeginRendering({
 			.color_targets = {
@@ -468,7 +492,16 @@ namespace l3d
 
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 		cmd_buf.Barrier(normal_roughness_occlusion, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
-		cmd_buf.Barrier(depth, lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::ShaderRead);
+		cmd_buf.Barrier(depth, lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::DepthRead);
+	}
+
+	static GeometryTextures get_indices(const lgx::RenderTarget& base_color_metallic, const lgx::RenderTarget& normal_roughness_occlusion, const lgx::DepthStencilBuffer& depth)
+	{
+		return {
+			.base_color_metallic = base_color_metallic.Index(),
+			.normal_roughness_occlusion = normal_roughness_occlusion.Index(),
+			.depth = depth.Index(),
+		};
 	}
 
 	/* One triangle that covers the whole target */
@@ -485,25 +518,54 @@ namespace l3d
 		cmd_buf.EndRendering();
 	}
 
-	void Renderer::RenderLight(lgx::CommandBuffer& cmd_buf, Scene& scene)
+	void Renderer::RenderSunAndSky(lgx::CommandBuffer& cmd_buf)
 	{
 		const LightingConstants constants{
+			.textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth),
 			.view_buffer = view_buffer.Index(),
 			.lighting_buffer = lighting_buffer.Index(),
-			.base_color_metallic_texture = base_color_metallic.Index(),
-			.normal_roughness_occlusion_texture = normal_roughness_occlusion.Index(),
-			.depth_texture = depth.Index(),
-			.light_buffer = scene.light_buffer.Current().Index(),
-			.light_count = scene.light_count,
 		};
 
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
 		draw_fullscreen(cmd_buf, lighting_pipeline, constants, light.DefaultView(), Width(), Height());
-		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
+	}
+
+	void Renderer::RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene)
+	{
+		if (scene.light_count == 0)
+		{
+			return;
+		}
+
+		const LocalLightConstants constants{
+			.textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth),
+			.view_buffer = view_buffer.Index(),
+			.lighting_buffer = lighting_buffer.Index(),
+			.light_buffer = scene.light_buffer.Current().Index(),
+		};
+
+		/* The same counts as in LocalLights.hlsl */
+		constexpr u32 ring_count = 5;
+		constexpr u32 side_count = 12;
+		constexpr u32 vertices_per_square = 6;
+
+		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
+		cmd_buf.BeginRendering({
+			.color_targets = { { .view = light.DefaultView() } },
+			.depth_target = { .view = depth.DefaultView(), .is_read_only = true },
+			.width = Width(),
+			.height = Height(),
+		});
+		cmd_buf.BindPipeline(local_light_pipeline);
+		cmd_buf.PushConstants(&constants, sizeof(constants));
+		cmd_buf.Draw(ring_count * side_count * vertices_per_square, scene.light_count);
+		cmd_buf.EndRendering();
 	}
 
 	void Renderer::RenderTonemapped(lgx::CommandBuffer& cmd_buf, float exposure, lgx::TextureView target)
 	{
+		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
+
 		const TonemappingConstants constants{
 			.light_texture = light.Index(),
 			.exposure = exposure,

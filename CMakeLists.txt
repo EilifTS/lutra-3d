@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     lutra-gfx
     GIT_REPOSITORY https://github.com/EilifTS/lutra-gfx.git
-    GIT_TAG 16f46819805b5845606ea8db5e193e17328b103f
+    GIT_TAG 77f98ab2aa2246d3331f501aad9f74a0ceb47202
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(lutra-gfx)
@@ -46,7 +46,7 @@ target_link_libraries(lutra-3d PUBLIC lutra-math)
 
 # Shaders
 set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/lutra-3d/shaders)
-foreach(SHADER Geometry Lighting ShadowMap Tonemapping)
+foreach(SHADER Geometry Lighting LocalLights ShadowMap Tonemapping)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl vs ${SHADER_DIR}/${SHADER}.vs.h)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h)
 endforeach()

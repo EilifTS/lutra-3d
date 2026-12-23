@@ -60,6 +60,22 @@ TEST(Light, PointLight_ShinesInEveryDirection)
 	}
 }
 
+TEST(Light, SpotLight_CanPointInEveryDirection)
+{
+	for (const lma::vec3& direction : { lma::vec3(1.0f, 0.0f, 0.0f), lma::vec3(-1.0f, 0.0f, 0.0f), lma::vec3(0.0f, 1.0f, 0.0f), lma::vec3(0.0f, -1.0f, 0.0f) })
+	{
+		SceneTest test{};
+		test.scene.lighting = darkness;
+		const lma::vec3 square_position{ 0.0f, 0.0f, -4.0f };
+		const l3d::MeshHandle square = AddSquare(test.scene, { .normal = direction * -1.0f });
+		test.scene.AddInstance({ .mesh = square, .material = test.scene.AddMaterial({ .roughness = 1.0f }), .transform = l3d::Transform{ .position = square_position }.ToMatrix() });
+		test.scene.AddLight(l3d::SpotLight{ .position = square_position - direction * 3.0f, .direction = direction, .intensity = white * 20.0f });
+
+		SCOPED_TRACE(testing::Message() << direction.x() << ", " << direction.y());
+		EXPECT_NE(test.Render().Middle(), black);
+	}
+}
+
 TEST(Light, BehindTheSurface_DoesNotLightIt)
 {
 	WallTest test{};
@@ -108,6 +124,39 @@ TEST(Light, SpotLight_IsAsBrightAsAPointLightInsideOfTheCone)
 		SCOPED_TRACE(x);
 		EXPECT_EQ(in_spot_light.At(x, 0.0f), in_point_light.At(x, 0.0f));
 	}
+}
+
+/* The shape that is drawn for a light has many parts, which have to meet without gaps or pixels that are lit twice */
+TEST(Light, EveryPixel_IsLitOnce)
+{
+	const lma::vec3 position{ 0.3f, 0.2f, -2.0f };
+	WallTest point_light_test{};
+	point_light_test.scene.AddLight(l3d::PointLight{ .position = position, .intensity = white * 30.0f, .range = far_range });
+	const RenderedImage in_point_light = point_light_test.Render();
+
+	/* The corners of the wall are 72 degrees from the first direction, and inside of the inner angle for both */
+	for (const lma::vec3& direction : { into_the_view, lma::vec3(0.1f, -0.05f, -1.0f) })
+	{
+		WallTest spot_light_test{};
+		spot_light_test.scene.AddLight(l3d::SpotLight{
+			.position = position,
+			.direction = direction,
+			.intensity = white * 30.0f,
+			.range = far_range,
+			.inner_angle = lma::Angle::FromDegrees(85.0f),
+			.outer_angle = lma::Angle::FromDegrees(89.0f),
+		});
+		EXPECT_EQ(spot_light_test.Render().pixels, in_point_light.pixels);
+	}
+}
+
+TEST(Light, InFrontOfTheSky_DoesNotChangeIt)
+{
+	SceneTest test{};
+	test.scene.lighting = darkness;
+	test.scene.AddLight(l3d::PointLight{ .position = { 0.0f, 0.0f, -2.0f }, .intensity = white * 100.0f, .range = far_range });
+
+	EXPECT_EQ(test.Render().Middle(), black);
 }
 
 TEST(Light, SpotLight_FadesOutBetweenItsAngles)

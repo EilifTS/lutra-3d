@@ -83,7 +83,7 @@ scene.AddLight(l3d::SpotLight{ .position = { 4.0f, 5.0f, 0.0f }, .direction = { 
 scene.SetLight(lamp, l3d::PointLight{ .position = { 1.0f, 2.0f, 0.0f } });
 ```
 
-They do not cast shadows. Every pixel goes through all of them, so each one costs a little time wherever it is.
+They do not cast shadows. How long a light takes depends on how much of the view its `range` covers.
 
 `samples/sample1.cpp` is a complete program.
 
