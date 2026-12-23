@@ -1,0 +1,144 @@
+#pragma once
+#include <lutra-3d/Handle.h>
+#include <lutra-3d/Lighting.h>
+#include <lutra-3d/Material.h>
+#include <lutra-3d/Transform.h>
+#include <lutra-3d/Vertex.h>
+#include <lutra-3d/internal/GrowingBuffer.h>
+#include <lutra-3d/internal/RangeAllocator.h>
+#include <lutra-3d/internal/SlotMap.h>
+#include <lutra-gfx/CommandBuffer.h>
+#include <lutra-gfx/GraphicsContext.h>
+#include <lutra-math/Matrix.h>
+#include <span>
+#include <vector>
+
+namespace l3d
+{
+	struct Instance
+	{
+		MeshHandle mesh{};
+		MaterialHandle material{};
+
+		/* From the space of the mesh to that of the scene. A transform that mirrors, such as one with a negative scale,
+		   shows the inside of the mesh instead of the outside. */
+		lma::mat4 transform{ Transform{}.ToMatrix() };
+	};
+
+	/* Everything that a Renderer can draw. An instance is a mesh with a material somewhere in the scene, and any number of
+	   them can use the same mesh and material.
+
+	   Handles that are not in the scene stop the program. Changes are only seen after UploadChanges. */
+	class Scene
+	{
+	public:
+		explicit Scene(lgx::GraphicsContext& ctx);
+
+		/* The indices make triangles, whose vertices go counterclockwise when seen from the front. The back is not drawn. */
+		MeshHandle AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices);
+		MaterialHandle AddMaterial(const Material& material);
+		InstanceHandle AddInstance(const Instance& instance);
+
+		/* Meshes and materials can not be removed while an instance uses them */
+		void RemoveMesh(MeshHandle mesh);
+		void RemoveMaterial(MaterialHandle material);
+		void RemoveInstance(InstanceHandle instance);
+
+		bool Contains(MeshHandle mesh) const { return meshes.Contains(mesh); }
+		bool Contains(MaterialHandle material) const { return materials.Contains(material); }
+		bool Contains(InstanceHandle instance) const { return instances.Contains(instance); }
+
+		void SetMaterial(MaterialHandle material, const Material& value);
+		void SetTransform(InstanceHandle instance, const lma::mat4& transform);
+
+		/* Records the upload of what changed since the last call. Call it once per frame, before rendering the scene, and
+		   not again before that command buffer has been submitted. */
+		void UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+
+		/* Used by the next Render, without an upload */
+		Lighting lighting{};
+
+	private:
+		friend class Renderer;
+
+		struct StoredMesh
+		{
+			u64 first_vertex{};
+			u32 vertex_count{};
+			u64 first_index{};
+			u32 index_count{};
+			u32 instance_count{};
+		};
+
+		struct StoredMaterial
+		{
+			Material material{};
+			u32 instance_count{};
+		};
+
+		/* As laid out in Scene.hlsli */
+		struct GpuVertex
+		{
+			lma::vec3 position{};
+			u32 octahedral_normal{};
+		};
+
+		struct GpuMaterial
+		{
+			lma::vec3 base_color{};
+			float metallic{};
+			float roughness{};
+			u32 unused[3]{};
+		};
+
+		struct GpuInstance
+		{
+			lma::vec4 transform_rows[3]{};
+			u32 material_index{};
+			u32 unused[3]{};
+		};
+
+		struct MeshUpload
+		{
+			MeshHandle mesh{};
+			std::vector<GpuVertex> vertices{};
+			std::vector<u32> indices{};
+		};
+
+		/* Every instance of one mesh */
+		struct Draw
+		{
+			u32 first_vertex{};
+			u32 first_index{};
+			u32 index_count{};
+			u32 first_instance{};
+			u32 instance_count{};
+		};
+
+		void UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void GroupInstancesByMesh(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+
+		SlotMap<MeshTag, StoredMesh> meshes{ "mesh" };
+		SlotMap<MaterialTag, StoredMaterial> materials{ "material" };
+		SlotMap<InstanceTag, Instance> instances{ "instance" };
+
+		RangeAllocator vertex_ranges{};
+		RangeAllocator index_ranges{};
+
+		std::vector<MeshUpload> pending_meshes{};
+		std::vector<u32> changed_materials{};
+		std::vector<u32> changed_instances{};
+		bool instances_were_added_or_removed{ false };
+
+		GrowingBuffer vertex_buffer;
+		GrowingBuffer index_buffer;
+		GrowingBuffer material_buffer;
+		GrowingBuffer instance_buffer;
+
+		/* The indices of the instances in the order that they are drawn in, so that those of the same mesh are together */
+		GrowingBuffer draw_order_buffer;
+		std::vector<Draw> draws{};
+	};
+}

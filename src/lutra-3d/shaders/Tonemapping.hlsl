@@ -1,0 +1,46 @@
+#include "FullscreenTriangle.hlsli"
+#include <lutra-gfx/Bindless.hlsli>
+
+[[vk::push_constant]]
+struct
+{
+    uint light_texture;
+    float exposure;
+    uint is_target_srgb;
+} constants;
+
+// The Khronos PBR Neutral tone mapper, which keeps colors as they are up to a brightness of about 0.8, and makes
+// brighter ones go towards white
+float3 CompressHighlights(float3 color)
+{
+    const float compression_start = 0.8 - 0.04;
+    const float desaturation = 0.15;
+
+    const float smallest = min(color.r, min(color.g, color.b));
+    color -= smallest < 0.08 ? smallest - 6.25 * smallest * smallest : 0.04;
+
+    const float peak = max(color.r, max(color.g, color.b));
+    if (peak < compression_start)
+    {
+        return color;
+    }
+
+    const float range = 1.0 - compression_start;
+    const float compressed_peak = 1.0 - range * range / (peak + range - compression_start);
+    const float whiteness = 1.0 - 1.0 / (desaturation * (peak - compressed_peak) + 1.0);
+    return lerp(color * compressed_peak / peak, compressed_peak, whiteness);
+}
+
+float3 EncodeSrgb(float3 color)
+{
+    const float3 dark = 12.92 * color;
+    const float3 bright = 1.055 * pow(abs(color), 1.0 / 2.4) - 0.055;
+    return select(color <= 0.0031308, dark, bright);
+}
+
+float4 PS(FullscreenVertex input) : SV_Target0
+{
+    const float3 light = lgx::textures_2d[constants.light_texture].Load(int3(input.position.xy, 0)).rgb;
+    const float3 color = CompressHighlights(light * constants.exposure);
+    return float4(constants.is_target_srgb != 0 ? color : EncodeSrgb(color), 1.0);
+}

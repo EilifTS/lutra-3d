@@ -1,0 +1,39 @@
+#include <lutra-3d/internal/GrowingBuffer.h>
+#include <algorithm>
+#include <cassert>
+#include <utility>
+
+namespace l3d
+{
+	GrowingBuffer::GrowingBuffer(lgx::GraphicsContext& ctx, u64 initial_size, lgx::ResourceUsage read_usage)
+		: buffer(ctx, initial_size, lgx::BufferType::StorageBuffer), read_usage(read_usage)
+	{
+	}
+
+	void GrowingBuffer::BeginWrites(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, u64 size)
+	{
+		if (size <= buffer.Size())
+		{
+			cmd_buf.Barrier(buffer, read_usage, lgx::ResourceUsage::TransferDst);
+			return;
+		}
+
+		assert(!outgrown_buffer.has_value());
+		outgrown_buffer = std::move(buffer);
+		buffer = lgx::Buffer(ctx, std::max(size, 2 * outgrown_buffer->Size()), lgx::BufferType::StorageBuffer);
+
+		cmd_buf.Barrier(*outgrown_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::TransferSrc);
+		cmd_buf.CopyBuffer(*outgrown_buffer, buffer, outgrown_buffer->Size());
+		cmd_buf.Barrier(buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::TransferDst);
+	}
+
+	void GrowingBuffer::Write(lgx::CommandBuffer& cmd_buf, const void* data, u64 size, u64 offset)
+	{
+		cmd_buf.ScheduleUpload(data, size, buffer, offset);
+	}
+
+	void GrowingBuffer::EndWrites(lgx::CommandBuffer& cmd_buf)
+	{
+		cmd_buf.Barrier(buffer, lgx::ResourceUsage::TransferDst, read_usage);
+	}
+}

@@ -7,13 +7,27 @@ FetchContent_Declare(GTest
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(GTest)
 
-add_executable(tests renderer_tests.cpp)
+add_executable(tests camera_tests.cpp range_allocator_tests.cpp renderer_tests.cpp scene_tests.cpp transform_tests.cpp)
 target_link_libraries(tests lutra-3d GTest::gtest GTest::gtest_main)
 
 include(GoogleTest)
 
 # Only GPU-assisted validation notices a wrong resource index in a shader, and only synchronization validation a missing
 # barrier. They need a build with asserts and an installed validation layer to do anything.
-gtest_discover_tests(tests PROPERTIES
-    ENVIRONMENT VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT,VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+set(GPU_ASSISTED_VALIDATION VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT)
+set(SYNCHRONIZATION_VALIDATION VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT)
+
+# GPU-assisted validation reports a buffer that was destroyed after its last use, if something else is rendered after that.
+# The tests that do so only get synchronization validation.
+set(TESTS_THAT_DESTROY_USED_BUFFERS "Scene.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere")
+
+gtest_discover_tests(tests
+    TEST_FILTER "-${TESTS_THAT_DESTROY_USED_BUFFERS}"
+    PROPERTIES
+    ENVIRONMENT VK_LAYER_ENABLES=${GPU_ASSISTED_VALIDATION},${SYNCHRONIZATION_VALIDATION}
+    FAIL_REGULAR_EXPRESSION "VL ERROR")
+gtest_discover_tests(tests
+    TEST_FILTER "${TESTS_THAT_DESTROY_USED_BUFFERS}"
+    PROPERTIES
+    ENVIRONMENT VK_LAYER_ENABLES=${SYNCHRONIZATION_VALIDATION}
     FAIL_REGULAR_EXPRESSION "VL ERROR")

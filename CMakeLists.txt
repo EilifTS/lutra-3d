@@ -7,6 +7,7 @@ option(LUTRA_3D_BUILD_TESTS "Build tests" ${PROJECT_IS_TOP_LEVEL})
 # Define library files
 file(GLOB LUTRA_3D_INCLUDES CONFIGURE_DEPENDS
     include/lutra-3d/*.h
+    include/lutra-3d/internal/*.h
 )
 
 file(GLOB LUTRA_3D_SOURCES CONFIGURE_DEPENDS
@@ -31,6 +32,23 @@ FetchContent_Declare(
     SYSTEM)
 FetchContent_MakeAvailable(lutra-gfx)
 target_link_libraries(lutra-3d PUBLIC lutra-gfx)
+
+# LutraMath
+FetchContent_Declare(
+    lutra-math
+    GIT_REPOSITORY https://github.com/EilifTS/lutra-math.git
+    GIT_TAG 260e1c5d7ff74fdb8878a3dddf73cdca4d4ac113
+    EXCLUDE_FROM_ALL
+    SYSTEM)
+FetchContent_MakeAvailable(lutra-math)
+target_link_libraries(lutra-3d PUBLIC lutra-math)
+
+# Shaders
+set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/lutra-3d/shaders)
+foreach(SHADER Geometry Lighting Tonemapping)
+    lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl vs ${SHADER_DIR}/${SHADER}.vs.h)
+    lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h)
+endforeach()
 
 # Samples
 if (LUTRA_3D_BUILD_SAMPLES)
