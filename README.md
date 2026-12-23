@@ -49,6 +49,8 @@ scene.UploadChanges(graphics_context, cmd_buf);
 renderer.Render(cmd_buf, scene, camera, frame_manager.GetCurrentTetureView());
 ```
 
+The GPU skips the instances that are outside of what the camera sees, so a scene can be much larger than that.
+
 Materials can have textures, which are added to the scene first:
 
 ```cpp

@@ -12,17 +12,23 @@ namespace l3d
 	static constexpr u64 initial_index_count = 1 << 18;
 	static constexpr u64 initial_material_count = 1 << 8;
 	static constexpr u64 initial_instance_count = 1 << 10;
+	static constexpr u64 initial_draw_count = 1 << 8;
 
 	Scene::Scene(lgx::GraphicsContext& ctx)
 		: vertex_buffer(ctx, initial_vertex_count * sizeof(GpuVertex), lgx::ResourceUsage::ShaderRead)
 		, index_buffer(ctx, initial_index_count * sizeof(u32), lgx::ResourceUsage::IndexRead)
 		, material_buffer(ctx, initial_material_count * sizeof(GpuMaterial), lgx::ResourceUsage::ShaderRead)
 		, instance_buffer(ctx, initial_instance_count * sizeof(GpuInstance), lgx::ResourceUsage::ShaderRead)
-		, draw_order_buffer(ctx, initial_instance_count * sizeof(u32), lgx::ResourceUsage::ShaderRead)
+		, candidate_buffer(ctx, initial_instance_count * sizeof(GpuCandidate), lgx::ResourceUsage::ShaderRead)
+		, draw_box_buffer(ctx, initial_draw_count * sizeof(GpuBox), lgx::ResourceUsage::ShaderRead)
+		, empty_draw_arguments_buffer(ctx, initial_draw_count * sizeof(lgx::DrawIndexedArguments), lgx::ResourceUsage::TransferSrc)
+		, draw_arguments_buffer(ctx, initial_draw_count * sizeof(lgx::DrawIndexedArguments), lgx::ResourceUsage::IndirectRead)
+		, visible_instance_buffer(ctx, initial_instance_count * sizeof(u32), lgx::ResourceUsage::ShaderRead)
 	{
 		static_assert(sizeof(GpuVertex) == 24);
 		static_assert(sizeof(GpuMaterial) == 64);
 		static_assert(sizeof(GpuInstance) == 64);
+		static_assert(sizeof(GpuBox) == 32);
 	}
 
 	TextureHandle Scene::AddTexture(lgx::Image image, TextureContent content, TextureWrap wrap)
@@ -55,6 +61,21 @@ namespace l3d
 		return pack_snorm16(x) | (pack_snorm16(y) << 16);
 	}
 
+	Scene::GpuBox Scene::GetBoxAround(std::span<const Vertex> vertices)
+	{
+		lma::vec3 lower_corner = vertices.front().position;
+		lma::vec3 upper_corner = lower_corner;
+		for (const Vertex& vertex : vertices)
+		{
+			for (int axis = 0; axis < 3; axis++)
+			{
+				lower_corner[axis] = std::min(lower_corner[axis], vertex.position[axis]);
+				upper_corner[axis] = std::max(upper_corner[axis], vertex.position[axis]);
+			}
+		}
+		return { .center = (lower_corner + upper_corner) * 0.5f, .half_size = (upper_corner - lower_corner) * 0.5f };
+	}
+
 	MeshHandle Scene::AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices)
 	{
 		assert(!indices.empty() && indices.size() % 3 == 0);
@@ -79,6 +100,7 @@ namespace l3d
 			.vertex_count = static_cast<u32>(vertices.size()),
 			.first_index = index_ranges.Allocate(indices.size()),
 			.index_count = static_cast<u32>(indices.size()),
+			.box = GetBoxAround(vertices),
 		});
 		pending_meshes.push_back(std::move(upload));
 		return pending_meshes.back().mesh;
@@ -213,7 +235,17 @@ namespace l3d
 
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		const std::array<GrowingBuffer*, 5> buffers = { &vertex_buffer, &index_buffer, &material_buffer, &instance_buffer, &draw_order_buffer };
+		const std::array<GrowingBuffer*, 9> buffers = {
+			&vertex_buffer,
+			&index_buffer,
+			&material_buffer,
+			&instance_buffer,
+			&candidate_buffer,
+			&draw_box_buffer,
+			&empty_draw_arguments_buffer,
+			&draw_arguments_buffer,
+			&visible_instance_buffer,
+		};
 		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); });
 		if (has_outgrown_buffer || !removed_textures.empty())
 		{
@@ -375,6 +407,15 @@ namespace l3d
 		return { .is_cutout = material.alpha_cutoff > 0.0f, .is_double_sided = material.double_sided };
 	}
 
+	template <typename Element>
+	static void replace_content(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, GrowingBuffer& buffer, const std::vector<Element>& elements)
+	{
+		const u64 size = elements.size() * sizeof(Element);
+		buffer.BeginWrites(ctx, cmd_buf, size);
+		buffer.Write(cmd_buf, elements.data(), size, 0);
+		buffer.EndWrites(cmd_buf);
+	}
+
 	void Scene::GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		if (!are_draws_outdated)
@@ -399,8 +440,10 @@ namespace l3d
 			}
 		}
 
-		draws.clear();
-		std::vector<u32> draw_order{};
+		draw_ranges.clear();
+		std::vector<GpuCandidate> candidates{};
+		std::vector<GpuBox> boxes{};
+		std::vector<lgx::DrawIndexedArguments> arguments{};
 		for (u32 group = 0; group < instances_by_group.size(); group++)
 		{
 			const std::vector<u32>& instance_indices = instances_by_group[group];
@@ -408,25 +451,58 @@ namespace l3d
 			{
 				continue;
 			}
+
+			const u32 draw_index = static_cast<u32>(arguments.size());
+			const u32 surface_type_index = group / meshes.SlotCount();
+			if (draw_ranges.empty() || draw_ranges.back().surface_type_index != surface_type_index)
+			{
+				draw_ranges.push_back({ .surface_type_index = surface_type_index, .first_draw = draw_index });
+			}
+			draw_ranges.back().draw_count++;
+
 			const StoredMesh& mesh = *meshes.Find(group % meshes.SlotCount());
-			draws.push_back({
-				.surface_type_index = group / meshes.SlotCount(),
-				.first_vertex = static_cast<u32>(mesh.first_vertex),
-				.first_index = static_cast<u32>(mesh.first_index),
+			boxes.push_back(mesh.box);
+			arguments.push_back({
 				.index_count = mesh.index_count,
-				.first_instance = static_cast<u32>(draw_order.size()),
-				.instance_count = static_cast<u32>(instance_indices.size()),
+				.first_index = static_cast<u32>(mesh.first_index),
+				.vertex_offset = static_cast<s32>(mesh.first_vertex),
+				.first_instance = static_cast<u32>(candidates.size()),
 			});
-			draw_order.insert(draw_order.end(), instance_indices.begin(), instance_indices.end());
+			for (const u32 instance_index : instance_indices)
+			{
+				candidates.push_back({ .instance_index = instance_index, .draw_index = draw_index });
+			}
 		}
-		if (draw_order.empty())
+
+		candidate_count = static_cast<u32>(candidates.size());
+		draw_count = static_cast<u32>(arguments.size());
+		if (candidates.empty())
 		{
 			return;
 		}
 
-		const u64 draw_order_size = draw_order.size() * sizeof(u32);
-		draw_order_buffer.BeginWrites(ctx, cmd_buf, draw_order_size);
-		draw_order_buffer.Write(cmd_buf, draw_order.data(), draw_order_size, 0);
-		draw_order_buffer.EndWrites(cmd_buf);
+		replace_content(ctx, cmd_buf, candidate_buffer, candidates);
+		replace_content(ctx, cmd_buf, draw_box_buffer, boxes);
+		replace_content(ctx, cmd_buf, empty_draw_arguments_buffer, arguments);
+		draw_arguments_buffer.Reserve(ctx, arguments.size() * sizeof(lgx::DrawIndexedArguments));
+		visible_instance_buffer.Reserve(ctx, candidates.size() * sizeof(u32));
+	}
+
+	u32 Scene::CountDrawnInstances(lgx::GraphicsContext& ctx)
+	{
+		if (draw_count == 0)
+		{
+			return 0;
+		}
+
+		std::vector<lgx::DrawIndexedArguments> arguments(draw_count);
+		lgx::Download(ctx, draw_arguments_buffer.Current(), arguments.data(), arguments.size() * sizeof(lgx::DrawIndexedArguments));
+
+		u32 instance_count = 0;
+		for (const lgx::DrawIndexedArguments& draw : arguments)
+		{
+			instance_count += draw.instance_count;
+		}
+		return instance_count;
 	}
 }

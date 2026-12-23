@@ -14,13 +14,16 @@ namespace l3d
 	class GrowingBuffer
 	{
 	public:
-		/* What reads the buffer, which is either ShaderRead or IndexRead */
+		/* What the buffer is used for between the writes, such as ShaderRead or IndexRead */
 		GrowingBuffer(lgx::GraphicsContext& ctx, u64 initial_size, lgx::ResourceUsage read_usage);
 
 		/* Makes room for at least size bytes */
 		void BeginWrites(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, u64 size);
 		void Write(lgx::CommandBuffer& cmd_buf, const void* data, u64 size, u64 offset);
 		void EndWrites(lgx::CommandBuffer& cmd_buf);
+
+		/* Makes room for at least size bytes, without keeping the content if that needs another buffer */
+		void Reserve(lgx::GraphicsContext& ctx, u64 size);
 
 		/* The buffer from before it grew, which is kept until the GPU is done with it */
 		bool HasOutgrownBuffer() const { return outgrown_buffer.has_value(); }
@@ -29,6 +32,8 @@ namespace l3d
 		lgx::Buffer& Current() { return buffer; }
 
 	private:
+		void ReplaceBuffer(lgx::GraphicsContext& ctx, u64 size);
+
 		lgx::Buffer buffer{};
 		std::optional<lgx::Buffer> outgrown_buffer{};
 		lgx::ResourceUsage read_usage{};

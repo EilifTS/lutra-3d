@@ -5,6 +5,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -19,9 +20,8 @@ namespace
 	{
 	public:
 		TestFolder()
-			: path(std::filesystem::temp_directory_path() / ("lutra_3d_" + std::string(testing::UnitTest::GetInstance()->current_test_info()->name())))
+			: path(std::filesystem::temp_directory_path() / ("lutra_3d_test_" + std::to_string(std::random_device{}())))
 		{
-			std::filesystem::remove_all(path);
 			std::filesystem::create_directories(path);
 		}
 		~TestFolder() { std::filesystem::remove_all(path); }

@@ -66,6 +66,10 @@ namespace l3d
 		   not again before that command buffer has been submitted. */
 		void UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
+		/* The number of instances in the last Render of the scene. The others were outside of its view. This waits for the
+		   GPU, so it is only for tests and tools, and the command buffer has to be submitted first. */
+		u32 CountDrawnInstances(lgx::GraphicsContext& ctx);
+
 		/* Used by the next Render, without an upload */
 		Lighting lighting{};
 
@@ -79,12 +83,23 @@ namespace l3d
 			u32 material_count{};
 		};
 
+		/* Along the axes of a mesh, as laid out in Scene.hlsli */
+		struct GpuBox
+		{
+			lma::vec3 center{};
+			float unused0{};
+			lma::vec3 half_size{};
+			float unused1{};
+		};
+		static GpuBox GetBoxAround(std::span<const Vertex> vertices);
+
 		struct StoredMesh
 		{
 			u64 first_vertex{};
 			u32 vertex_count{};
 			u64 first_index{};
 			u32 index_count{};
+			GpuBox box{};
 			u32 instance_count{};
 		};
 
@@ -125,6 +140,12 @@ namespace l3d
 			u32 unused[3]{};
 		};
 
+		struct GpuCandidate
+		{
+			u32 instance_index{};
+			u32 draw_index{};
+		};
+
 		struct TextureUpload
 		{
 			TextureHandle texture{};
@@ -150,15 +171,12 @@ namespace l3d
 		};
 		static SurfaceType GetSurfaceType(const Material& material);
 
-		/* Every instance of one mesh with the same type of surface */
-		struct Draw
+		/* The draws with the same type of surface, which follow each other. Each draws every visible instance of one mesh. */
+		struct DrawRange
 		{
 			u32 surface_type_index{};
-			u32 first_vertex{};
-			u32 first_index{};
-			u32 index_count{};
-			u32 first_instance{};
-			u32 instance_count{};
+			u32 first_draw{};
+			u32 draw_count{};
 		};
 
 		/* The index and sampler of a texture, as SampleTexture of Scene.hlsli takes it */
@@ -192,8 +210,18 @@ namespace l3d
 		GrowingBuffer material_buffer;
 		GrowingBuffer instance_buffer;
 
-		/* The indices of the instances in the order that they are drawn in, so that those of the same draw are together */
-		GrowingBuffer draw_order_buffer;
-		std::vector<Draw> draws{};
+		/* What the renderer picks the visible instances from */
+		GrowingBuffer candidate_buffer;
+		u32 candidate_count{};
+
+		/* The box and arguments of each draw. The arguments have no instances yet. */
+		GrowingBuffer draw_box_buffer;
+		GrowingBuffer empty_draw_arguments_buffer;
+		std::vector<DrawRange> draw_ranges{};
+		u32 draw_count{};
+
+		/* Written by the renderer. The indices of the visible instances of a draw start at its first instance. */
+		GrowingBuffer draw_arguments_buffer;
+		GrowingBuffer visible_instance_buffer;
 	};
 }

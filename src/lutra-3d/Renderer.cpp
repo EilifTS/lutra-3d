@@ -1,8 +1,8 @@
 #include <lutra-3d/Renderer.h>
 #include <lutra-math/Matrix.h>
 #include <cmath>
-#include <optional>
 
+#include "shaders/Culling.cs.h"
 #include "shaders/Geometry.ps.h"
 #include "shaders/Geometry.vs.h"
 #include "shaders/GeometryCutout.ps.h"
@@ -31,15 +31,24 @@ namespace l3d
 	};
 	static_assert(sizeof(GpuView) == 176);
 
+	struct CullingConstants
+	{
+		u32 view_buffer{};
+		u32 instance_buffer{};
+		u32 candidate_buffer{};
+		u32 draw_box_buffer{};
+		u32 draw_arguments_buffer{};
+		u32 visible_instance_buffer{};
+		u32 candidate_count{};
+	};
+
 	struct GeometryConstants
 	{
 		u32 view_buffer{};
 		u32 vertex_buffer{};
 		u32 material_buffer{};
 		u32 instance_buffer{};
-		u32 draw_order_buffer{};
-		u32 first_vertex{};
-		u32 first_instance{};
+		u32 visible_instance_buffer{};
 	};
 
 	struct LightingConstants
@@ -75,7 +84,11 @@ namespace l3d
 	}
 
 	Renderer::Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format)
-		: lighting_pipeline(ctx, {
+		: culling_pipeline(ctx, {
+			.cs_code = Culling_cs,
+			.push_constant_size = sizeof(CullingConstants),
+		})
+		, lighting_pipeline(ctx, {
 			.vs_code = Lighting_vs,
 			.ps_code = Lighting_ps,
 			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
@@ -120,6 +133,7 @@ namespace l3d
 	void Renderer::Render(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera, lgx::TextureView target)
 	{
 		UploadView(cmd_buf, camera, scene.lighting);
+		PickVisibleInstances(cmd_buf, scene);
 		RenderGeometry(cmd_buf, scene);
 		RenderLight(cmd_buf);
 		RenderTonemapped(cmd_buf, camera.exposure, target);
@@ -171,6 +185,38 @@ namespace l3d
 		cmd_buf.Barrier(view_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
 	}
 
+	void Renderer::PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene)
+	{
+		if (scene.candidate_count == 0)
+		{
+			return;
+		}
+
+		lgx::Buffer& draw_arguments = scene.draw_arguments_buffer.Current();
+		lgx::Buffer& visible_instances = scene.visible_instance_buffer.Current();
+		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::IndirectRead, lgx::ResourceUsage::TransferDst);
+		cmd_buf.CopyBuffer(scene.empty_draw_arguments_buffer.Current(), draw_arguments, scene.draw_count * sizeof(lgx::DrawIndexedArguments));
+		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ComputeReadWrite);
+		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeWrite);
+
+		const CullingConstants constants{
+			.view_buffer = view_buffer.Index(),
+			.instance_buffer = scene.instance_buffer.Current().Index(),
+			.candidate_buffer = scene.candidate_buffer.Current().Index(),
+			.draw_box_buffer = scene.draw_box_buffer.Current().Index(),
+			.draw_arguments_buffer = draw_arguments.Index(),
+			.visible_instance_buffer = visible_instances.Index(),
+			.candidate_count = scene.candidate_count,
+		};
+		constexpr u32 group_size = 64;
+		cmd_buf.BindPipeline(culling_pipeline);
+		cmd_buf.PushConstants(&constants, sizeof(constants));
+		cmd_buf.Dispatch((scene.candidate_count + group_size - 1) / group_size, 1, 1);
+
+		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::IndirectRead);
+		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ComputeWrite, lgx::ResourceUsage::ShaderRead);
+	}
+
 	void Renderer::RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene)
 	{
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
@@ -189,26 +235,19 @@ namespace l3d
 			.height = Height(),
 		});
 		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
-		std::optional<u32> bound_surface_type_index{};
-		for (const Scene::Draw& draw : scene.draws)
-		{
-			if (draw.surface_type_index != bound_surface_type_index)
-			{
-				cmd_buf.BindPipeline(geometry_pipelines[draw.surface_type_index]);
-				bound_surface_type_index = draw.surface_type_index;
-			}
 
-			const GeometryConstants constants{
-				.view_buffer = view_buffer.Index(),
-				.vertex_buffer = scene.vertex_buffer.Current().Index(),
-				.material_buffer = scene.material_buffer.Current().Index(),
-				.instance_buffer = scene.instance_buffer.Current().Index(),
-				.draw_order_buffer = scene.draw_order_buffer.Current().Index(),
-				.first_vertex = draw.first_vertex,
-				.first_instance = draw.first_instance,
-			};
+		const GeometryConstants constants{
+			.view_buffer = view_buffer.Index(),
+			.vertex_buffer = scene.vertex_buffer.Current().Index(),
+			.material_buffer = scene.material_buffer.Current().Index(),
+			.instance_buffer = scene.instance_buffer.Current().Index(),
+			.visible_instance_buffer = scene.visible_instance_buffer.Current().Index(),
+		};
+		for (const Scene::DrawRange& range : scene.draw_ranges)
+		{
+			cmd_buf.BindPipeline(geometry_pipelines[range.surface_type_index]);
 			cmd_buf.PushConstants(&constants, sizeof(constants));
-			cmd_buf.DrawIndexed(draw.index_count, draw.instance_count, draw.first_index);
+			cmd_buf.DrawIndexedIndirect(scene.draw_arguments_buffer.Current(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
 		}
 		cmd_buf.EndRendering();
 

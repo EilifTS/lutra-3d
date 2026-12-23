@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     lutra-gfx
     GIT_REPOSITORY https://github.com/EilifTS/lutra-gfx.git
-    GIT_TAG 53f64feb582df535afdf1af43abd25448cc39437
+    GIT_TAG 16e635ee25342d13a2d85eddebdef21791cbeb6c
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(lutra-gfx)
@@ -51,6 +51,7 @@ foreach(SHADER Geometry Lighting Tonemapping)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h)
 endforeach()
 lutra_gfx_compile_shader(${SHADER_DIR}/Geometry.hlsl ps ${SHADER_DIR}/GeometryCutout.ps.h -D IS_CUTOUT)
+lutra_gfx_compile_shader(${SHADER_DIR}/Culling.hlsl cs ${SHADER_DIR}/Culling.cs.h)
 
 # Loading of glTF files
 if (LUTRA_3D_ENABLE_GLTF)

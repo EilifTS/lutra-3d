@@ -38,6 +38,32 @@ struct Instance
     uint3 unused;
 };
 
+// Along the axes of a mesh
+struct Box
+{
+    float3 center;
+    float unused0;
+    float3 half_size;
+    float unused1;
+};
+
+// An instance that is drawn if the view can see it
+struct Candidate
+{
+    uint instance_index;
+    uint draw_index;
+};
+
+// lgx::DrawIndexedArguments
+struct DrawArguments
+{
+    uint index_count;
+    uint instance_count;
+    uint first_index;
+    int vertex_offset;
+    uint first_instance;
+};
+
 struct View
 {
     // From positions relative to the camera, along the axes of the scene
@@ -68,5 +94,15 @@ LGX_STORAGE_BUFFERS StructuredBuffer<Material> material_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<Instance> instance_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<uint> index_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<View> view_buffers[];
+
+float3x3 GetRotationAndScale(Instance instance)
+{
+    return float3x3(instance.transform_rows[0].xyz, instance.transform_rows[1].xyz, instance.transform_rows[2].xyz);
+}
+
+float3 GetTranslation(Instance instance)
+{
+    return float3(instance.transform_rows[0].w, instance.transform_rows[1].w, instance.transform_rows[2].w);
+}
 
 #endif

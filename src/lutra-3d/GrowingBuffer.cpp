@@ -18,10 +18,7 @@ namespace l3d
 			return;
 		}
 
-		assert(!outgrown_buffer.has_value());
-		outgrown_buffer = std::move(buffer);
-		buffer = lgx::Buffer(ctx, std::max(size, 2 * outgrown_buffer->Size()), lgx::BufferType::StorageBuffer);
-
+		ReplaceBuffer(ctx, size);
 		cmd_buf.Barrier(*outgrown_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::TransferSrc);
 		cmd_buf.CopyBuffer(*outgrown_buffer, buffer, outgrown_buffer->Size());
 		cmd_buf.Barrier(buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::TransferDst);
@@ -35,5 +32,20 @@ namespace l3d
 	void GrowingBuffer::EndWrites(lgx::CommandBuffer& cmd_buf)
 	{
 		cmd_buf.Barrier(buffer, lgx::ResourceUsage::TransferDst, read_usage);
+	}
+
+	void GrowingBuffer::Reserve(lgx::GraphicsContext& ctx, u64 size)
+	{
+		if (size > buffer.Size())
+		{
+			ReplaceBuffer(ctx, size);
+		}
+	}
+
+	void GrowingBuffer::ReplaceBuffer(lgx::GraphicsContext& ctx, u64 size)
+	{
+		assert(!outgrown_buffer.has_value());
+		outgrown_buffer = std::move(buffer);
+		buffer = lgx::Buffer(ctx, std::max(size, 2 * outgrown_buffer->Size()), lgx::BufferType::StorageBuffer);
 	}
 }
