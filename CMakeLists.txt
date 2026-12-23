@@ -46,7 +46,7 @@ target_link_libraries(lutra-3d PUBLIC lutra-math)
 
 # Shaders
 set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/lutra-3d/shaders)
-foreach(SHADER Geometry Lighting LocalLights ShadowMap Tonemapping)
+foreach(SHADER Geometry Lighting LocalLights ShadowMap TemporalAntialiasing Tonemapping)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl vs ${SHADER_DIR}/${SHADER}.vs.h)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h)
 endforeach()

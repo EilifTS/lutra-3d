@@ -20,6 +20,7 @@ namespace l3d
 		, index_buffer(ctx, initial_index_count * sizeof(u32), lgx::ResourceUsage::IndexRead)
 		, material_buffer(ctx, initial_material_count * sizeof(GpuMaterial), lgx::ResourceUsage::ShaderRead)
 		, instance_buffer(ctx, initial_instance_count * sizeof(GpuInstance), lgx::ResourceUsage::ShaderRead)
+		, previous_transform_buffer(ctx, initial_instance_count * sizeof(GpuTransform), lgx::ResourceUsage::ShaderRead)
 		, candidate_buffer(ctx, initial_instance_count * sizeof(GpuCandidate), lgx::ResourceUsage::ShaderRead)
 		, draw_box_buffer(ctx, initial_draw_count * sizeof(GpuBox), lgx::ResourceUsage::ShaderRead)
 		, empty_draw_arguments_buffer(ctx, initial_draw_count * sizeof(lgx::DrawIndexedArguments), lgx::ResourceUsage::TransferSrc)
@@ -29,6 +30,7 @@ namespace l3d
 	{
 		static_assert(sizeof(GpuVertex) == 24);
 		static_assert(sizeof(GpuMaterial) == 64);
+		static_assert(sizeof(GpuTransform) == 48);
 		static_assert(sizeof(GpuInstance) == 64);
 		static_assert(sizeof(GpuBox) == 32);
 		static_assert(sizeof(GpuLight) == 48);
@@ -149,8 +151,10 @@ namespace l3d
 		meshes.Get(instance.mesh).instance_count++;
 		materials.Get(instance.material).instance_count++;
 
-		const InstanceHandle handle = instances.Add(instance);
+		const InstanceHandle handle = instances.Add({ .instance = instance });
 		changed_instances.push_back(handle.index);
+		added_or_moved_instances.push_back(handle);
+		outdated_previous_transforms.push_back(handle.index);
 		are_draws_outdated = true;
 		return handle;
 	}
@@ -250,7 +254,7 @@ namespace l3d
 
 	void Scene::RemoveInstance(InstanceHandle instance)
 	{
-		const Instance& stored_instance = instances.Get(instance);
+		const Instance& stored_instance = instances.Get(instance).instance;
 		meshes.Get(stored_instance.mesh).instance_count--;
 		materials.Get(stored_instance.material).instance_count--;
 
@@ -286,8 +290,9 @@ namespace l3d
 
 	void Scene::SetTransform(InstanceHandle instance, const lma::mat4& transform)
 	{
-		instances.Get(instance).transform = transform;
+		instances.Get(instance).instance.transform = transform;
 		changed_instances.push_back(instance.index);
+		added_or_moved_instances.push_back(instance);
 	}
 
 	void Scene::SetLight(LightHandle light, const PointLight& value)
@@ -308,11 +313,12 @@ namespace l3d
 
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		const std::array<GrowingBuffer*, 10> buffers = {
+		const std::array<GrowingBuffer*, 11> buffers = {
 			&vertex_buffer,
 			&index_buffer,
 			&material_buffer,
 			&instance_buffer,
+			&previous_transform_buffer,
 			&candidate_buffer,
 			&draw_box_buffer,
 			&empty_draw_arguments_buffer,
@@ -457,24 +463,55 @@ namespace l3d
 			});
 	}
 
+	Scene::GpuTransform Scene::CreateGpuTransform(const lma::mat4& transform)
+	{
+		GpuTransform gpu_transform{};
+		for (int row = 0; row < 3; row++)
+		{
+			gpu_transform.rows[row] = { transform[4 * row], transform[4 * row + 1], transform[4 * row + 2], transform[4 * row + 3] };
+		}
+		return gpu_transform;
+	}
+
 	void Scene::UploadInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		upload_changed(ctx, cmd_buf, instance_buffer, instances.SlotCount(), changed_instances, [this](u32 index)
 			{
-				const Instance* const instance = instances.Find(index);
-				if (instance == nullptr)
+				const StoredInstance* const stored_instance = instances.Find(index);
+				if (stored_instance == nullptr)
 				{
 					return GpuInstance{};
 				}
 
-				GpuInstance gpu_instance{ .material_index = instance->material.index };
-				const lma::mat4& transform = instance->transform;
-				for (int row = 0; row < 3; row++)
-				{
-					gpu_instance.transform_rows[row] = { transform[4 * row], transform[4 * row + 1], transform[4 * row + 2], transform[4 * row + 3] };
-				}
-				return gpu_instance;
+				const Instance& instance = stored_instance->instance;
+				return GpuInstance{ .transform = CreateGpuTransform(instance.transform), .material_index = instance.material.index };
 			});
+		upload_changed(ctx, cmd_buf, previous_transform_buffer, instances.SlotCount(), outdated_previous_transforms, [this](u32 index)
+			{
+				const StoredInstance* const stored_instance = instances.Find(index);
+				if (stored_instance == nullptr)
+				{
+					return GpuTransform{};
+				}
+				return CreateGpuTransform(stored_instance->uploaded_transform.value_or(stored_instance->instance.transform));
+			});
+
+		/* What moved this time has to be uploaded as the previous transform the next time, even if it stops */
+		for (const InstanceHandle instance : added_or_moved_instances)
+		{
+			if (!instances.Contains(instance))
+			{
+				continue;
+			}
+
+			StoredInstance& stored_instance = instances.Get(instance);
+			if (stored_instance.uploaded_transform.has_value())
+			{
+				outdated_previous_transforms.push_back(instance.index);
+			}
+			stored_instance.uploaded_transform = stored_instance.instance.transform;
+		}
+		added_or_moved_instances.clear();
 	}
 
 	Scene::SurfaceType Scene::GetSurfaceType(const Material& material)
@@ -508,10 +545,10 @@ namespace l3d
 		std::vector<std::vector<u32>> instances_by_group(size_t(SurfaceType::count) * meshes.SlotCount());
 		for (u32 instance_index = 0; instance_index < instances.SlotCount(); instance_index++)
 		{
-			const Instance* const instance = instances.Find(instance_index);
-			if (instance != nullptr)
+			const StoredInstance* const stored_instance = instances.Find(instance_index);
+			if (stored_instance != nullptr)
 			{
-				instances_by_group[get_group(*instance)].push_back(instance_index);
+				instances_by_group[get_group(stored_instance->instance)].push_back(instance_index);
 			}
 		}
 

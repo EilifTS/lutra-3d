@@ -24,8 +24,8 @@ LGX_STORAGE_BUFFERS RWStructuredBuffer<uint> visible_instance_buffers[];
 // left out with a plane count of five.
 bool IsOutsideOfView(Box box, Instance instance, View view)
 {
-    const float3x3 rotation_and_scale = GetRotationAndScale(instance);
-    const float3 center = mul(rotation_and_scale, box.center) + (GetTranslation(instance) - view.camera_position);
+    const float3x3 rotation_and_scale = GetRotationAndScale(instance.transform);
+    const float3 center = mul(rotation_and_scale, box.center) + (GetTranslation(instance.transform) - view.camera_position);
 
     // A position is inside when -w <= x <= w, -w <= y <= w and 0 <= z <= w after clip_from_relative
     const float4x4 clip = view.clip_from_relative;

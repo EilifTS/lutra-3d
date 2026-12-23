@@ -49,6 +49,15 @@ scene.UploadChanges(graphics_context, cmd_buf);
 renderer.Render(cmd_buf, scene, camera, frame_manager.GetCurrentTetureView());
 ```
 
+Edges are jagged unless antialiasing is turned on:
+
+```cpp
+renderer.SetAntialiasing(graphics_context, l3d::Antialiasing::Temporal);
+```
+
+It blends each image with those before it, so the renderer can then only be used for one scene and camera, and once for
+each `UploadChanges`. Without it, one renderer can draw several of them.
+
 The GPU skips the instances that are outside of what the camera sees, so a scene can be much larger than that.
 
 Materials can have textures, which are added to the scene first:

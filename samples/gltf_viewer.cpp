@@ -24,6 +24,7 @@ int main(int argument_count, char** arguments)
 	lgx::GraphicsContext graphics_context("Lutra3D glTF viewer", window);
 	lgx::FrameManager frame_manager(graphics_context, window_width, window_height);
 	l3d::Renderer renderer(graphics_context, window_width, window_height, graphics_context.SwapchainFormat());
+	renderer.SetAntialiasing(graphics_context, l3d::Antialiasing::Temporal);
 	l3d::Scene scene(graphics_context);
 
 	const l3d::GltfResult result = l3d::LoadGltf(scene, arguments[1]);

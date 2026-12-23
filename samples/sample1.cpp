@@ -35,6 +35,7 @@ int main()
 	lgx::GraphicsContext graphics_context("Lutra3D", window);
 	lgx::FrameManager frame_manager(graphics_context, window_width, window_height);
 	l3d::Renderer renderer(graphics_context, window_width, window_height, graphics_context.SwapchainFormat());
+	renderer.SetAntialiasing(graphics_context, l3d::Antialiasing::Temporal);
 
 	l3d::Scene scene(graphics_context);
 	add_spheres(scene);

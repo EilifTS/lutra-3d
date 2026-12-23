@@ -14,6 +14,7 @@
 #include <lutra-gfx/Texture.h>
 #include <lutra-math/Matrix.h>
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -120,6 +121,14 @@ namespace l3d
 			u32 instance_count{};
 		};
 
+		struct StoredInstance
+		{
+			Instance instance{};
+
+			/* What it was at the last UploadChanges, if it was there already */
+			std::optional<lma::mat4> uploaded_transform{};
+		};
+
 		/* As laid out in Scene.hlsli */
 		struct GpuVertex
 		{
@@ -144,9 +153,15 @@ namespace l3d
 			float alpha_cutoff{};
 		};
 
+		struct GpuTransform
+		{
+			lma::vec4 rows[3]{};
+		};
+		static GpuTransform CreateGpuTransform(const lma::mat4& transform);
+
 		struct GpuInstance
 		{
-			lma::vec4 transform_rows[3]{};
+			GpuTransform transform{};
 			u32 material_index{};
 			u32 unused[3]{};
 		};
@@ -219,7 +234,7 @@ namespace l3d
 		SlotMap<TextureTag, StoredTexture> textures{ "texture" };
 		SlotMap<MeshTag, StoredMesh> meshes{ "mesh" };
 		SlotMap<MaterialTag, StoredMaterial> materials{ "material" };
-		SlotMap<InstanceTag, Instance> instances{ "instance" };
+		SlotMap<InstanceTag, StoredInstance> instances{ "instance" };
 		SlotMap<LightTag, GpuLight> lights{ "light" };
 
 		RangeAllocator vertex_ranges{};
@@ -229,6 +244,8 @@ namespace l3d
 		std::vector<MeshUpload> pending_meshes{};
 		std::vector<u32> changed_materials{};
 		std::vector<u32> changed_instances{};
+		std::vector<InstanceHandle> added_or_moved_instances{};
+		std::vector<u32> outdated_previous_transforms{};
 		std::vector<u32> changed_lights{};
 		bool are_draws_outdated{ false };
 
@@ -239,6 +256,9 @@ namespace l3d
 		GrowingBuffer index_buffer;
 		GrowingBuffer material_buffer;
 		GrowingBuffer instance_buffer;
+
+		/* Where the instances were at the UploadChanges before the last one */
+		GrowingBuffer previous_transform_buffer;
 
 		/* What the renderer picks the visible instances from */
 		GrowingBuffer candidate_buffer;

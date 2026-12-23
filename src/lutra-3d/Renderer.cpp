@@ -16,6 +16,8 @@
 #include "shaders/ShadowMapCutout.ps.h"
 #include "shaders/ShadowMapCutout.vs.h"
 #include "shaders/SkyWeights.cs.h"
+#include "shaders/TemporalAntialiasing.ps.h"
+#include "shaders/TemporalAntialiasing.vs.h"
 #include "shaders/Tonemapping.ps.h"
 #include "shaders/Tonemapping.vs.h"
 
@@ -23,6 +25,7 @@ namespace l3d
 {
 	static constexpr lgx::TextureFormat base_color_metallic_format = lgx::TextureFormat::RGBA8Srgb;
 	static constexpr lgx::TextureFormat normal_roughness_occlusion_format = lgx::TextureFormat::RGBA16Float;
+	static constexpr lgx::TextureFormat motion_format = lgx::TextureFormat::RG16Float;
 	static constexpr lgx::TextureFormat light_format = lgx::TextureFormat::RGBA16Float;
 
 	/* As in LightingParameters.hlsli */
@@ -32,6 +35,8 @@ namespace l3d
 	/* As in Scene.hlsli */
 	static constexpr u32 camera_view = 0;
 	static constexpr u32 first_cascade_view = 1;
+	static constexpr u32 previous_camera_view = 5;
+	static constexpr u32 view_count = 6;
 
 	/* As in Sky.hlsli */
 	static constexpr u32 sky_weights_width = 64;
@@ -84,6 +89,7 @@ namespace l3d
 		u32 vertex_buffer{};
 		u32 material_buffer{};
 		u32 instance_buffer{};
+		u32 previous_transform_buffer{};
 		u32 visible_instance_buffer{};
 	};
 
@@ -110,6 +116,18 @@ namespace l3d
 		u32 light_buffer{};
 	};
 
+	struct TemporalAntialiasingConstants
+	{
+		u32 light_texture{};
+		u32 motion_texture{};
+		u32 depth_texture{};
+		u32 history_texture{};
+		u32 view_buffer{};
+		u32 lighting_buffer{};
+		float exposure{};
+		u32 has_history{};
+	};
+
 	struct TonemappingConstants
 	{
 		u32 light_texture{};
@@ -124,7 +142,7 @@ namespace l3d
 			.ps_code = Geometry_ps,
 			.ds_info = { .depth_enabled = true },
 			.cull_back_faces = !is_double_sided,
-			.color_formats = { base_color_metallic_format, normal_roughness_occlusion_format, light_format },
+			.color_formats = { base_color_metallic_format, normal_roughness_occlusion_format, light_format, motion_format },
 			.push_constant_size = sizeof(GeometryConstants),
 		};
 		if (is_cutout)
@@ -170,6 +188,12 @@ namespace l3d
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(LocalLightConstants),
 		})
+		, temporal_antialiasing_pipeline(ctx, {
+			.vs_code = TemporalAntialiasing_vs,
+			.ps_code = TemporalAntialiasing_ps,
+			.color_formats = { light_format },
+			.push_constant_size = sizeof(TemporalAntialiasingConstants),
+		})
 		, tonemapping_pipeline(ctx, {
 			.vs_code = Tonemapping_vs,
 			.ps_code = Tonemapping_ps,
@@ -177,7 +201,7 @@ namespace l3d
 			.push_constant_size = sizeof(TonemappingConstants),
 		})
 		, is_target_srgb(target_format == lgx::TextureFormat::RGBA8Srgb)
-		, view_buffer(ctx, (1 + cascade_count) * sizeof(GpuView), lgx::BufferType::StorageBuffer)
+		, view_buffer(ctx, view_count * sizeof(GpuView), lgx::BufferType::StorageBuffer)
 		, lighting_buffer(ctx, sizeof(GpuLighting), lgx::BufferType::StorageBuffer)
 	{
 		for (const bool is_cutout : { false, true })
@@ -224,12 +248,33 @@ namespace l3d
 		CreateRenderTargets(ctx, width, height);
 	}
 
+	void Renderer::SetAntialiasing(lgx::GraphicsContext& ctx, Antialiasing value)
+	{
+		ctx.WaitIdle();
+		antialiasing = value;
+		CreateHistory(ctx, Width(), Height());
+	}
+
+	void Renderer::CreateHistory(lgx::GraphicsContext& ctx, u32 width, u32 height)
+	{
+		history_length = 0;
+		history = {};
+		older_history = {};
+		if (antialiasing == Antialiasing::Temporal)
+		{
+			history = lgx::RenderTarget(ctx, width, height, light_format);
+			older_history = lgx::RenderTarget(ctx, width, height, light_format);
+		}
+	}
+
 	void Renderer::CreateRenderTargets(lgx::GraphicsContext& ctx, u32 width, u32 height)
 	{
 		base_color_metallic = lgx::RenderTarget(ctx, width, height, base_color_metallic_format);
 		normal_roughness_occlusion = lgx::RenderTarget(ctx, width, height, normal_roughness_occlusion_format);
 		depth = lgx::DepthStencilBuffer(ctx, width, height, lgx::DepthStencilFormat::D32);
+		motion = lgx::RenderTarget(ctx, width, height, motion_format);
 		light = lgx::RenderTarget(ctx, width, height, light_format);
+		CreateHistory(ctx, width, height);
 	}
 
 	void Renderer::Render(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera, lgx::TextureView target)
@@ -251,7 +296,13 @@ namespace l3d
 		RenderGeometry(cmd_buf, scene);
 		RenderSunAndSky(cmd_buf);
 		RenderLocalLights(cmd_buf, scene);
-		RenderTonemapped(cmd_buf, camera.exposure, target);
+		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
+
+		if (antialiasing == Antialiasing::Temporal)
+		{
+			BlendWithHistory(cmd_buf, camera);
+		}
+		RenderTonemapped(cmd_buf, antialiasing == Antialiasing::Temporal ? history.Index() : light.Index(), camera.exposure, target);
 	}
 
 	static lma::vec3 column(const lma::mat4& matrix, int index)
@@ -278,12 +329,37 @@ namespace l3d
 		};
 	}
 
-	/* The depth is the near plane divided by the distance, which goes from 1 to 0 at an infinite distance. That spreads
-	   the precision of floats evenly over the distances. */
-	static GpuView create_camera_view(const Camera& camera, const CameraRays& rays)
+	static float get_halton(u32 index, u32 base)
 	{
-		const lma::vec3 clip_x = rays.right / lma::vec3::Dot(rays.right, rays.right);
-		const lma::vec3 clip_y = rays.down / lma::vec3::Dot(rays.down, rays.down);
+		float result = 0.0f;
+		float digit_value = 1.0f;
+		for (; index > 0; index /= base)
+		{
+			digit_value /= static_cast<float>(base);
+			result += digit_value * static_cast<float>(index % base);
+		}
+		return result;
+	}
+
+	/* How far an image is moved, from -0.5 to 0.5 pixels. A few of them after each other are spread evenly over a pixel. The
+	   first is not moved, so that a single image is the same as without antialiasing. */
+	static lma::vec2 get_jitter(u32 history_length)
+	{
+		if (history_length == 0)
+		{
+			return { 0.0f, 0.0f };
+		}
+		constexpr u32 jitter_count = 16;
+		const u32 index = 1 + history_length % jitter_count;
+		return { get_halton(index, 2) - 0.5f, get_halton(index, 3) - 0.5f };
+	}
+
+	/* The depth is the near plane divided by the distance, which goes from 1 to 0 at an infinite distance. That spreads
+	   the precision of floats evenly over the distances. The offset moves the image, where one is half of its size. */
+	static GpuView create_camera_view(const Camera& camera, const CameraRays& rays, const lma::vec2& offset)
+	{
+		const lma::vec3 clip_x = rays.right / lma::vec3::Dot(rays.right, rays.right) + rays.forward * offset.x();
+		const lma::vec3 clip_y = rays.down / lma::vec3::Dot(rays.down, rays.down) + rays.forward * offset.y();
 		return {
 			.clip_from_relative = {
 				clip_x.x(), clip_x.y(), clip_x.z(), 0.0f,
@@ -362,8 +438,11 @@ namespace l3d
 		const float aspect_ratio = static_cast<float>(Width()) / static_cast<float>(Height());
 		const CameraRays rays = get_rays(camera, aspect_ratio);
 		const lma::vec3 direction_to_sun = -sun.direction.GetNormalized();
+
+		const lma::vec2 jitter = get_jitter(history_length);
+		const lma::vec2 offset{ 2.0f * jitter.x() / static_cast<float>(Width()), 2.0f * jitter.y() / static_cast<float>(Height()) };
 		GpuLighting lighting{
-			.ray_forward = rays.forward,
+			.ray_forward = rays.forward - rays.right * offset.x() - rays.down * offset.y(),
 			.near_plane = camera.near_plane,
 			.ray_right = { rays.right, 0.0f },
 			.ray_down = { rays.down, 0.0f },
@@ -376,8 +455,11 @@ namespace l3d
 			.sky_ground = { sky.ground, 0.0f },
 		};
 
-		std::array<GpuView, 1 + cascade_count> views{};
-		views[camera_view] = create_camera_view(camera, rays);
+		static_assert(view_count == previous_camera_view + 1 && previous_camera_view == first_cascade_view + cascade_count);
+		std::array<GpuView, view_count> views{};
+		views[camera_view] = create_camera_view(camera, rays, offset);
+		const Camera& last_camera = history_length > 0 ? previous_camera : camera;
+		views[previous_camera_view] = create_camera_view(last_camera, get_rays(last_camera, aspect_ratio), offset);
 		constexpr float distance_ratio = 3.0f;
 		float distance = sun.shadow_distance;
 		for (u32 i = 0; i < cascade_count; i++)
@@ -444,6 +526,7 @@ namespace l3d
 			.vertex_buffer = scene.vertex_buffer.Current().Index(),
 			.material_buffer = scene.material_buffer.Current().Index(),
 			.instance_buffer = scene.instance_buffer.Current().Index(),
+			.previous_transform_buffer = scene.previous_transform_buffer.Current().Index(),
 			.visible_instance_buffer = scene.visible_instance_buffer.Current().Index(),
 		};
 
@@ -474,6 +557,7 @@ namespace l3d
 	{
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
 		cmd_buf.Barrier(normal_roughness_occlusion, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
+		cmd_buf.Barrier(motion, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
 		cmd_buf.Barrier(depth, lgx::ResourceUsage::DepthRead, lgx::ResourceUsage::DepthAttachment);
 
@@ -482,6 +566,7 @@ namespace l3d
 				{ .view = base_color_metallic.DefaultView(), .clear_color = lgx::Color{} },
 				{ .view = normal_roughness_occlusion.DefaultView(), .clear_color = lgx::Color{} },
 				{ .view = light.DefaultView(), .clear_color = lgx::Color{} },
+				{ .view = motion.DefaultView(), .clear_color = lgx::Color{} },
 			},
 			.depth_target = { .view = depth.DefaultView(), .clear_depth = 0.0f },
 			.width = Width(),
@@ -492,6 +577,7 @@ namespace l3d
 
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 		cmd_buf.Barrier(normal_roughness_occlusion, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
+		cmd_buf.Barrier(motion, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 		cmd_buf.Barrier(depth, lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::DepthRead);
 	}
 
@@ -562,12 +648,33 @@ namespace l3d
 		cmd_buf.EndRendering();
 	}
 
-	void Renderer::RenderTonemapped(lgx::CommandBuffer& cmd_buf, float exposure, lgx::TextureView target)
+	void Renderer::BlendWithHistory(lgx::CommandBuffer& cmd_buf, const Camera& camera)
 	{
-		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
-
-		const TonemappingConstants constants{
+		std::swap(history, older_history);
+		constexpr float smallest_exposure = 1e-6f;
+		const TemporalAntialiasingConstants constants{
 			.light_texture = light.Index(),
+			.motion_texture = motion.Index(),
+			.depth_texture = depth.Index(),
+			.history_texture = older_history.Index(),
+			.view_buffer = view_buffer.Index(),
+			.lighting_buffer = lighting_buffer.Index(),
+			.exposure = std::max(camera.exposure, smallest_exposure),
+			.has_history = history_length > 0 ? 1u : 0u,
+		};
+
+		cmd_buf.Barrier(history, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
+		draw_fullscreen(cmd_buf, temporal_antialiasing_pipeline, constants, history.DefaultView(), Width(), Height());
+		cmd_buf.Barrier(history, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
+
+		history_length++;
+		previous_camera = camera;
+	}
+
+	void Renderer::RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, float exposure, lgx::TextureView target)
+	{
+		const TonemappingConstants constants{
+			.light_texture = light_texture,
 			.exposure = exposure,
 			.is_target_srgb = is_target_srgb ? 1u : 0u,
 		};

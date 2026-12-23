@@ -30,10 +30,16 @@ struct Material
     float alpha_cutoff;
 };
 
-struct Instance
+// From the axes of a mesh to those of the scene
+struct Transform
 {
     // The last row of the matrix is always (0, 0, 0, 1)
-    float4 transform_rows[3];
+    float4 rows[3];
+};
+
+struct Instance
+{
+    Transform transform;
     uint material_index;
     uint3 unused;
 };
@@ -77,6 +83,10 @@ struct View
 static const uint camera_view = 0;
 static const uint first_cascade_view = 1;
 
+// The camera of the last image, for the motion since then. It has the same jitter as the one of this image, so that what
+// does not move has none.
+static const uint previous_camera_view = 5;
+
 // The push constants of the shaders that draw instances
 struct GeometryConstants
 {
@@ -85,30 +95,32 @@ struct GeometryConstants
     uint vertex_buffer;
     uint material_buffer;
     uint instance_buffer;
+    uint previous_transform_buffer;
     uint visible_instance_buffer;
 };
 
 LGX_STORAGE_BUFFERS StructuredBuffer<Vertex> vertex_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<Material> material_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<Instance> instance_buffers[];
+LGX_STORAGE_BUFFERS StructuredBuffer<Transform> transform_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<uint> index_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<View> view_buffers[];
 
-float3x3 GetRotationAndScale(Instance instance)
+float3x3 GetRotationAndScale(Transform transform)
 {
-    return float3x3(instance.transform_rows[0].xyz, instance.transform_rows[1].xyz, instance.transform_rows[2].xyz);
+    return float3x3(transform.rows[0].xyz, transform.rows[1].xyz, transform.rows[2].xyz);
 }
 
-float3 GetTranslation(Instance instance)
+float3 GetTranslation(Transform transform)
 {
-    return float3(instance.transform_rows[0].w, instance.transform_rows[1].w, instance.transform_rows[2].w);
+    return float3(transform.rows[0].w, transform.rows[1].w, transform.rows[2].w);
 }
 
 // The two translations are subtracted from each other first, since both are large far away from the origin
-float3 GetRelativePosition(Vertex vertex, Instance instance, View view)
+float3 GetRelativePosition(Vertex vertex, Transform transform, View view)
 {
     const float3 position = float3(vertex.position[0], vertex.position[1], vertex.position[2]);
-    return mul(GetRotationAndScale(instance), position) + (GetTranslation(instance) - view.camera_position);
+    return mul(GetRotationAndScale(transform), position) + (GetTranslation(transform) - view.camera_position);
 }
 
 #endif

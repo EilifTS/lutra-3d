@@ -22,7 +22,7 @@ Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
     const Instance instance = instance_buffers[constants.instance_buffer][instance_index];
 
     Varyings output;
-    output.position = mul(view.clip_from_relative, float4(GetRelativePosition(vertex, instance, view), 1.0));
+    output.position = mul(view.clip_from_relative, float4(GetRelativePosition(vertex, instance.transform, view), 1.0));
 #ifdef IS_CUTOUT
     output.texture_coordinates = vertex.texture_coordinates;
     output.material_index = instance.material_index;
