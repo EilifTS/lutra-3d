@@ -1,39 +1,18 @@
 #include "LitSurface.hlsli"
+#include "PushConstants.h"
 
 // Draws a shape around everything that a light can reach. Only its far side is drawn, since the camera can be inside of it,
 // and only where that is behind a surface. Every pixel is covered at most once, as the shape is convex.
 
-// The same layout as Scene::GpuLight
-struct LocalLight
-{
-    float3 position;
-
-    // Zero for a light that was removed, which makes its shape empty
-    float range;
-    float3 intensity;
-
-    // The light is saturate(cosine * cone_scale + cone_offset) squared, for the cosine of the angle from the direction.
-    // The scale is zero for a point light.
-    float cone_scale;
-    float3 direction;
-    float cone_offset;
-};
-
 LGX_STORAGE_BUFFERS StructuredBuffer<LocalLight> light_buffers[];
 
 [[vk::push_constant]]
-struct
-{
-    GeometryTextures textures;
-    uint view_buffer;
-    uint lighting_buffer;
-    uint light_buffer;
-} constants;
+LocalLightConstants constants;
 
 // The shape consists of rings around the direction of the light. They go from the direction to the edge of the cone, and
-// then back to the light. For a point light they go all the way around instead. Renderer.cpp has the same counts.
-static const uint ring_count = 5;
-static const uint side_count = 12;
+// then back to the light. For a point light they go all the way around instead.
+static const uint ring_count = light_shape_ring_count;
+static const uint side_count = light_shape_side_count;
 
 float GetOuterAngle(LocalLight light)
 {

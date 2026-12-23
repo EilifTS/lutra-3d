@@ -1,0 +1,167 @@
+/* What the renderer writes to buffers for the shaders to read. Both C++ and HLSL include this file, so that there is only
+   one definition of each layout. The shaders have to be compiled again when it changes.
+
+   HLSL aligns vectors and structs to more bytes than C++ does, which can leave gaps between and after them. Unused members
+   have to fill those, and the tests fail where one is missing. */
+#pragma once
+
+#ifdef __cplusplus
+#include <lutra-math/Matrix.h>
+#include <lutra-math/Types.h>
+#include <lutra-math/Vector.h>
+
+namespace l3d::gpu
+{
+	using uint = u32;
+	using uint3 = lma::uint3;
+	using uint4 = lma::uint4;
+	using float2 = lma::vec2;
+	using float3 = lma::vec3;
+	using float4 = lma::vec4;
+	using Matrix = lma::mat4;
+	static_assert(alignof(uint3) == 4 && alignof(uint4) == 4 && alignof(float2) == 4 && alignof(float3) == 4 && alignof(float4) == 4 && alignof(Matrix) == 4);
+#else
+	typedef row_major float4x4 Matrix;
+#endif
+
+	struct Vertex
+	{
+		/* An array, since a float3 would leave a gap at the end of the struct */
+		float position[3];
+		uint octahedral_normal;
+		float2 texture_coordinates;
+	};
+
+	/* Instead of the index of a texture in a material */
+	static const uint no_texture = 0xFFFFFFFF;
+
+	struct Material
+	{
+		float3 base_color;
+		float metallic;
+		float3 emissive;
+		float roughness;
+
+		/* For SampleTexture of SurfaceTextures.hlsli */
+		uint base_color_texture;
+		uint metallic_roughness_texture;
+		uint normal_texture;
+		uint occlusion_texture;
+		uint emissive_texture;
+
+		float normal_scale;
+		float occlusion_strength;
+		float alpha_cutoff;
+	};
+
+	/* From the axes of a mesh to those of the scene */
+	struct Transform
+	{
+		/* The last row of the matrix is always (0, 0, 0, 1) */
+		float4 rows[3];
+	};
+
+	struct Instance
+	{
+		Transform transform;
+		uint material_index;
+		uint3 unused;
+	};
+
+	/* Along the axes of a mesh */
+	struct Box
+	{
+		float3 center;
+		float unused0;
+		float3 half_size;
+		float unused1;
+	};
+
+	/* An instance that is drawn if the view can see it */
+	struct Candidate
+	{
+		uint instance_index;
+		uint draw_index;
+	};
+
+	struct LocalLight
+	{
+		float3 position;
+
+		/* Zero for a light that was removed, which makes its shape empty */
+		float range;
+		float3 intensity;
+
+		/* The light is saturate(cosine * cone_scale + cone_offset) squared, for the cosine of the angle from the
+		   direction. The scale is zero for a point light. */
+		float cone_scale;
+		float3 direction;
+		float cone_offset;
+	};
+
+	/* Of the camera or of a shadow map */
+	struct View
+	{
+		/* From positions relative to the camera, along the axes of the scene */
+		Matrix clip_from_relative;
+
+		float3 camera_position;
+		float unused;
+	};
+
+	/* The shadow maps, from the one that covers the least around the camera to the one that covers the most */
+	static const uint cascade_count = 4;
+	static const uint shadow_map_size = 2048;
+
+	/* The texels at each edge of a shadow map that are left out of what it covers. They leave room for the blur and the
+	   offset from the surface. */
+	static const uint shadow_map_border = 8;
+
+	/* The indices of the views */
+	static const uint camera_view = 0;
+	static const uint first_cascade_view = 1;
+
+	/* The camera of the last image, for the motion since then. It has the same jitter as the one of this image, so that
+	   what does not move has none. */
+	static const uint previous_camera_view = first_cascade_view + cascade_count;
+	static const uint view_count = previous_camera_view + 1;
+
+	/* The light from the sky is always a mix of these colors, however it is blurred. So the mixes for every direction and
+	   roughness are in a texture that does not depend on the colors, which SkyWeights.hlsl fills. */
+	struct Sky
+	{
+		float3 zenith;
+		float unused0;
+		float3 horizon;
+		float unused1;
+		float3 ground;
+		float unused2;
+	};
+	static const uint sky_weights_width = 64;
+	static const uint sky_weights_height = 16;
+
+	struct LightingParameters
+	{
+		/* The direction of a pixel is ray_forward + x * ray_right + y * ray_down, where x and y go from -1 to 1. It has the
+		   length that takes it one unit away from the camera along ray_forward. */
+		float3 ray_forward;
+		float near_plane;
+		float3 ray_right;
+		float unused0;
+		float3 ray_down;
+		float unused1;
+
+		float3 direction_to_sun;
+		float shadow_distance;
+		float3 sun_illuminance;
+		uint sky_weights_texture;
+		Sky sky;
+
+		/* The index and the width of a texel in the scene, for each shadow map */
+		uint4 shadow_maps;
+		float4 shadow_texel_sizes;
+	};
+
+#ifdef __cplusplus
+}
+#endif

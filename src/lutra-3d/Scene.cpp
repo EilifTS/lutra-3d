@@ -16,24 +16,18 @@ namespace l3d
 	static constexpr u64 initial_light_count = 1 << 8;
 
 	Scene::Scene(lgx::GraphicsContext& ctx)
-		: vertex_buffer(ctx, initial_vertex_count * sizeof(GpuVertex), lgx::ResourceUsage::ShaderRead)
+		: vertex_buffer(ctx, initial_vertex_count * sizeof(gpu::Vertex), lgx::ResourceUsage::ShaderRead)
 		, index_buffer(ctx, initial_index_count * sizeof(u32), lgx::ResourceUsage::IndexRead)
-		, material_buffer(ctx, initial_material_count * sizeof(GpuMaterial), lgx::ResourceUsage::ShaderRead)
-		, instance_buffer(ctx, initial_instance_count * sizeof(GpuInstance), lgx::ResourceUsage::ShaderRead)
-		, previous_transform_buffer(ctx, initial_instance_count * sizeof(GpuTransform), lgx::ResourceUsage::ShaderRead)
-		, candidate_buffer(ctx, initial_instance_count * sizeof(GpuCandidate), lgx::ResourceUsage::ShaderRead)
-		, draw_box_buffer(ctx, initial_draw_count * sizeof(GpuBox), lgx::ResourceUsage::ShaderRead)
+		, material_buffer(ctx, initial_material_count * sizeof(gpu::Material), lgx::ResourceUsage::ShaderRead)
+		, instance_buffer(ctx, initial_instance_count * sizeof(gpu::Instance), lgx::ResourceUsage::ShaderRead)
+		, previous_transform_buffer(ctx, initial_instance_count * sizeof(gpu::Transform), lgx::ResourceUsage::ShaderRead)
+		, candidate_buffer(ctx, initial_instance_count * sizeof(gpu::Candidate), lgx::ResourceUsage::ShaderRead)
+		, draw_box_buffer(ctx, initial_draw_count * sizeof(gpu::Box), lgx::ResourceUsage::ShaderRead)
 		, empty_draw_arguments_buffer(ctx, initial_draw_count * sizeof(lgx::DrawIndexedArguments), lgx::ResourceUsage::TransferSrc)
 		, draw_arguments_buffer(ctx, initial_draw_count * sizeof(lgx::DrawIndexedArguments), lgx::ResourceUsage::IndirectRead)
 		, visible_instance_buffer(ctx, initial_instance_count * sizeof(u32), lgx::ResourceUsage::ShaderRead)
-		, light_buffer(ctx, initial_light_count * sizeof(GpuLight), lgx::ResourceUsage::ShaderRead)
+		, light_buffer(ctx, initial_light_count * sizeof(gpu::LocalLight), lgx::ResourceUsage::ShaderRead)
 	{
-		static_assert(sizeof(GpuVertex) == 24);
-		static_assert(sizeof(GpuMaterial) == 64);
-		static_assert(sizeof(GpuTransform) == 48);
-		static_assert(sizeof(GpuInstance) == 64);
-		static_assert(sizeof(GpuBox) == 32);
-		static_assert(sizeof(GpuLight) == 48);
 	}
 
 	TextureHandle Scene::AddTexture(lgx::Image image, TextureContent content, TextureWrap wrap)
@@ -66,7 +60,7 @@ namespace l3d
 		return pack_snorm16(x) | (pack_snorm16(y) << 16);
 	}
 
-	Scene::GpuBox Scene::GetBoxAround(std::span<const Vertex> vertices)
+	gpu::Box Scene::GetBoxAround(std::span<const Vertex> vertices)
 	{
 		lma::vec3 lower_corner = vertices.front().position;
 		lma::vec3 upper_corner = lower_corner;
@@ -90,7 +84,12 @@ namespace l3d
 		upload.vertices.reserve(vertices.size());
 		for (const Vertex& vertex : vertices)
 		{
-			upload.vertices.push_back({ vertex.position, pack_octahedral(vertex.normal), vertex.texture_coordinates });
+			const lma::vec3& position = vertex.position;
+			upload.vertices.push_back({
+				.position = { position.x(), position.y(), position.z() },
+				.octahedral_normal = pack_octahedral(vertex.normal),
+				.texture_coordinates = vertex.texture_coordinates,
+			});
 		}
 
 		/* LutraGFX sees the triangles that go clockwise as the front */
@@ -159,7 +158,7 @@ namespace l3d
 		return handle;
 	}
 
-	Scene::GpuLight Scene::CreateGpuLight(const PointLight& light)
+	gpu::LocalLight Scene::CreateGpuLight(const PointLight& light)
 	{
 		assert(light.range > 0.0f);
 
@@ -171,7 +170,7 @@ namespace l3d
 		};
 	}
 
-	Scene::GpuLight Scene::CreateGpuLight(const SpotLight& light)
+	gpu::LocalLight Scene::CreateGpuLight(const SpotLight& light)
 	{
 		constexpr float smallest_cosine_difference = 1e-4f;
 		const float inner_cosine = std::cos(light.inner_angle.ToRadians());
@@ -200,7 +199,7 @@ namespace l3d
 		return AddGpuLight(CreateGpuLight(light));
 	}
 
-	LightHandle Scene::AddGpuLight(const GpuLight& light)
+	LightHandle Scene::AddGpuLight(const gpu::LocalLight& light)
 	{
 		const LightHandle handle = lights.Add(light);
 		changed_lights.push_back(handle.index);
@@ -305,7 +304,7 @@ namespace l3d
 		SetGpuLight(light, CreateGpuLight(value));
 	}
 
-	void Scene::SetGpuLight(LightHandle light, const GpuLight& value)
+	void Scene::SetGpuLight(LightHandle light, const gpu::LocalLight& value)
 	{
 		lights.Get(light) = value;
 		changed_lights.push_back(light.index);
@@ -370,12 +369,12 @@ namespace l3d
 			return;
 		}
 
-		vertex_buffer.BeginWrites(ctx, cmd_buf, vertex_ranges.Capacity() * sizeof(GpuVertex));
+		vertex_buffer.BeginWrites(ctx, cmd_buf, vertex_ranges.Capacity() * sizeof(gpu::Vertex));
 		index_buffer.BeginWrites(ctx, cmd_buf, index_ranges.Capacity() * sizeof(u32));
 		for (const MeshUpload& upload : pending_meshes)
 		{
 			const StoredMesh& mesh = meshes.Get(upload.mesh);
-			vertex_buffer.Write(cmd_buf, upload.vertices.data(), upload.vertices.size() * sizeof(GpuVertex), mesh.first_vertex * sizeof(GpuVertex));
+			vertex_buffer.Write(cmd_buf, upload.vertices.data(), upload.vertices.size() * sizeof(gpu::Vertex), mesh.first_vertex * sizeof(gpu::Vertex));
 			index_buffer.Write(cmd_buf, upload.indices.data(), upload.indices.size() * sizeof(u32), mesh.first_index * sizeof(u32));
 		}
 		vertex_buffer.EndWrites(cmd_buf);
@@ -422,7 +421,7 @@ namespace l3d
 	{
 		if (texture == TextureHandle{})
 		{
-			return UINT32_MAX;
+			return gpu::no_texture;
 		}
 
 		/* As in Bindless.hlsli */
@@ -443,10 +442,10 @@ namespace l3d
 				const StoredMaterial* const stored_material = materials.Find(index);
 				if (stored_material == nullptr)
 				{
-					return GpuMaterial{};
+					return gpu::Material{};
 				}
 				const Material& material = stored_material->material;
-				return GpuMaterial{
+				return gpu::Material{
 					.base_color = material.base_color,
 					.metallic = material.metallic,
 					.emissive = material.emissive,
@@ -463,9 +462,9 @@ namespace l3d
 			});
 	}
 
-	Scene::GpuTransform Scene::CreateGpuTransform(const lma::mat4& transform)
+	gpu::Transform Scene::CreateGpuTransform(const lma::mat4& transform)
 	{
-		GpuTransform gpu_transform{};
+		gpu::Transform gpu_transform{};
 		for (int row = 0; row < 3; row++)
 		{
 			gpu_transform.rows[row] = { transform[4 * row], transform[4 * row + 1], transform[4 * row + 2], transform[4 * row + 3] };
@@ -480,18 +479,18 @@ namespace l3d
 				const StoredInstance* const stored_instance = instances.Find(index);
 				if (stored_instance == nullptr)
 				{
-					return GpuInstance{};
+					return gpu::Instance{};
 				}
 
 				const Instance& instance = stored_instance->instance;
-				return GpuInstance{ .transform = CreateGpuTransform(instance.transform), .material_index = instance.material.index };
+				return gpu::Instance{ .transform = CreateGpuTransform(instance.transform), .material_index = instance.material.index };
 			});
 		upload_changed(ctx, cmd_buf, previous_transform_buffer, instances.SlotCount(), outdated_previous_transforms, [this](u32 index)
 			{
 				const StoredInstance* const stored_instance = instances.Find(index);
 				if (stored_instance == nullptr)
 				{
-					return GpuTransform{};
+					return gpu::Transform{};
 				}
 				return CreateGpuTransform(stored_instance->uploaded_transform.value_or(stored_instance->instance.transform));
 			});
@@ -553,8 +552,8 @@ namespace l3d
 		}
 
 		draw_ranges.clear();
-		std::vector<GpuCandidate> candidates{};
-		std::vector<GpuBox> boxes{};
+		std::vector<gpu::Candidate> candidates{};
+		std::vector<gpu::Box> boxes{};
 		std::vector<lgx::DrawIndexedArguments> arguments{};
 		for (u32 group = 0; group < instances_by_group.size(); group++)
 		{
@@ -605,8 +604,8 @@ namespace l3d
 		light_count = lights.SlotCount();
 		upload_changed(ctx, cmd_buf, light_buffer, light_count, changed_lights, [this](u32 index)
 			{
-				const GpuLight* const light = lights.Find(index);
-				return light != nullptr ? *light : GpuLight{};
+				const gpu::LocalLight* const light = lights.Find(index);
+				return light != nullptr ? *light : gpu::LocalLight{};
 			});
 	}
 

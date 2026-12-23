@@ -46,15 +46,16 @@ target_link_libraries(lutra-3d PUBLIC lutra-math)
 
 # Shaders
 set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/lutra-3d/shaders)
+set(SHADER_INCLUDES -I ${CMAKE_CURRENT_SOURCE_DIR}/include)
 foreach(SHADER Geometry Lighting LocalLights ShadowMap TemporalAntialiasing Tonemapping)
-    lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl vs ${SHADER_DIR}/${SHADER}.vs.h)
-    lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h)
+    lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl vs ${SHADER_DIR}/${SHADER}.vs.h ${SHADER_INCLUDES})
+    lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h ${SHADER_INCLUDES})
 endforeach()
-lutra_gfx_compile_shader(${SHADER_DIR}/Geometry.hlsl ps ${SHADER_DIR}/GeometryCutout.ps.h -D IS_CUTOUT)
-lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl vs ${SHADER_DIR}/ShadowMapCutout.vs.h -D IS_CUTOUT)
-lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl ps ${SHADER_DIR}/ShadowMapCutout.ps.h -D IS_CUTOUT)
-lutra_gfx_compile_shader(${SHADER_DIR}/Culling.hlsl cs ${SHADER_DIR}/Culling.cs.h)
-lutra_gfx_compile_shader(${SHADER_DIR}/SkyWeights.hlsl cs ${SHADER_DIR}/SkyWeights.cs.h)
+lutra_gfx_compile_shader(${SHADER_DIR}/Geometry.hlsl ps ${SHADER_DIR}/GeometryCutout.ps.h ${SHADER_INCLUDES} -D IS_CUTOUT)
+lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl vs ${SHADER_DIR}/ShadowMapCutout.vs.h ${SHADER_INCLUDES} -D IS_CUTOUT)
+lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl ps ${SHADER_DIR}/ShadowMapCutout.ps.h ${SHADER_INCLUDES} -D IS_CUTOUT)
+lutra_gfx_compile_shader(${SHADER_DIR}/Culling.hlsl cs ${SHADER_DIR}/Culling.cs.h ${SHADER_INCLUDES})
+lutra_gfx_compile_shader(${SHADER_DIR}/SkyWeights.hlsl cs ${SHADER_DIR}/SkyWeights.cs.h ${SHADER_INCLUDES})
 
 # Loading of glTF files
 if (LUTRA_3D_ENABLE_GLTF)

@@ -1,15 +1,11 @@
 #include "FullscreenTriangle.hlsli"
 #include "LitSurface.hlsli"
+#include "PushConstants.h"
 #include "Sky.hlsli"
 #include "SunShadow.hlsli"
 
 [[vk::push_constant]]
-struct
-{
-    GeometryTextures textures;
-    uint view_buffer;
-    uint lighting_buffer;
-} constants;
+LightingConstants constants;
 
 float3 ReflectSun(LightingParameters lighting, Surface surface, float3 relative_position, float3 to_viewer)
 {

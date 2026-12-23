@@ -3,30 +3,18 @@
 #include <utility>
 
 #include "FullscreenTriangle.h"
+#include "shaders/PushConstants.h"
 #include "shaders/TemporalAntialiasing.ps.h"
 #include "shaders/TemporalAntialiasing.vs.h"
 
 namespace l3d
 {
-	/* As laid out in TemporalAntialiasing.hlsl */
-	struct TemporalAntialiasingConstants
-	{
-		u32 light_texture{};
-		u32 motion_texture{};
-		u32 depth_texture{};
-		u32 history_texture{};
-		u32 view_buffer{};
-		u32 lighting_buffer{};
-		float exposure{};
-		u32 has_history{};
-	};
-
 	TemporalAntialiasing::TemporalAntialiasing(lgx::GraphicsContext& ctx, lgx::TextureFormat light_format)
 		: pipeline(ctx, {
 			.vs_code = TemporalAntialiasing_vs,
 			.ps_code = TemporalAntialiasing_ps,
 			.color_formats = { light_format },
-			.push_constant_size = sizeof(TemporalAntialiasingConstants),
+			.push_constant_size = sizeof(gpu::TemporalAntialiasingConstants),
 		})
 		, light_format(light_format)
 	{
@@ -73,7 +61,7 @@ namespace l3d
 	{
 		std::swap(history, older_history);
 		constexpr float smallest_exposure = 1e-6f;
-		const TemporalAntialiasingConstants constants{
+		const gpu::TemporalAntialiasingConstants constants{
 			.light_texture = inputs.light_texture,
 			.motion_texture = inputs.motion_texture,
 			.depth_texture = inputs.depth_texture,

@@ -1,0 +1,92 @@
+/* The push constants of each shader, and the numbers that its draw or dispatch depends on. Like BufferLayouts.h, this is
+   for both C++ and HLSL. */
+#pragma once
+#include <lutra-3d/internal/BufferLayouts.h>
+
+#ifdef __cplusplus
+namespace l3d::gpu
+{
+#endif
+
+	struct CullingConstants
+	{
+		uint view_buffer;
+		uint view_index;
+		uint plane_count;
+		uint instance_buffer;
+		uint candidate_buffer;
+		uint draw_box_buffer;
+		uint draw_arguments_buffer;
+		uint visible_instance_buffer;
+		uint candidate_count;
+	};
+	static const uint culling_group_size = 64;
+
+	/* Of the shaders that draw instances */
+	struct GeometryConstants
+	{
+		uint view_buffer;
+		uint view_index;
+		uint vertex_buffer;
+		uint material_buffer;
+		uint instance_buffer;
+		uint previous_transform_buffer;
+		uint visible_instance_buffer;
+	};
+
+	/* What the instances were drawn to */
+	struct GeometryTextures
+	{
+		uint base_color_metallic;
+		uint normal_roughness_occlusion;
+		uint depth;
+	};
+
+	struct LightingConstants
+	{
+		GeometryTextures textures;
+		uint view_buffer;
+		uint lighting_buffer;
+	};
+
+	struct LocalLightConstants
+	{
+		GeometryTextures textures;
+		uint view_buffer;
+		uint lighting_buffer;
+		uint light_buffer;
+	};
+
+	/* The shape around a light consists of rings with squares between them, which are two triangles each */
+	static const uint light_shape_ring_count = 5;
+	static const uint light_shape_side_count = 12;
+	static const uint light_shape_vertex_count = 6 * light_shape_ring_count * light_shape_side_count;
+
+	struct SkyWeightsConstants
+	{
+		uint sky_weights_image;
+	};
+	static const uint sky_weights_group_size = 8;
+
+	struct TemporalAntialiasingConstants
+	{
+		uint light_texture;
+		uint motion_texture;
+		uint depth_texture;
+		uint history_texture;
+		uint view_buffer;
+		uint lighting_buffer;
+		float exposure;
+		uint has_history;
+	};
+
+	struct TonemappingConstants
+	{
+		uint light_texture;
+		float exposure;
+		uint is_target_srgb;
+	};
+
+#ifdef __cplusplus
+}
+#endif

@@ -5,6 +5,7 @@
 #include <lutra-3d/Texture.h>
 #include <lutra-3d/Transform.h>
 #include <lutra-3d/Vertex.h>
+#include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
 #include <lutra-3d/internal/RangeAllocator.h>
 #include <lutra-3d/internal/SlotMap.h>
@@ -95,15 +96,7 @@ namespace l3d
 			u32 material_count{};
 		};
 
-		/* Along the axes of a mesh, as laid out in Scene.hlsli */
-		struct GpuBox
-		{
-			lma::vec3 center{};
-			float unused0{};
-			lma::vec3 half_size{};
-			float unused1{};
-		};
-		static GpuBox GetBoxAround(std::span<const Vertex> vertices);
+		static gpu::Box GetBoxAround(std::span<const Vertex> vertices);
 
 		struct StoredMesh
 		{
@@ -111,7 +104,7 @@ namespace l3d
 			u32 vertex_count{};
 			u64 first_index{};
 			u32 index_count{};
-			GpuBox box{};
+			gpu::Box box{};
 			u32 instance_count{};
 		};
 
@@ -129,63 +122,12 @@ namespace l3d
 			std::optional<lma::mat4> uploaded_transform{};
 		};
 
-		/* As laid out in Scene.hlsli */
-		struct GpuVertex
-		{
-			lma::vec3 position{};
-			u32 octahedral_normal{};
-			lma::vec2 texture_coordinates{};
-		};
+		static gpu::Transform CreateGpuTransform(const lma::mat4& transform);
 
-		struct GpuMaterial
-		{
-			lma::vec3 base_color{};
-			float metallic{};
-			lma::vec3 emissive{};
-			float roughness{};
-			u32 base_color_texture{};
-			u32 metallic_roughness_texture{};
-			u32 normal_texture{};
-			u32 occlusion_texture{};
-			u32 emissive_texture{};
-			float normal_scale{};
-			float occlusion_strength{};
-			float alpha_cutoff{};
-		};
-
-		struct GpuTransform
-		{
-			lma::vec4 rows[3]{};
-		};
-		static GpuTransform CreateGpuTransform(const lma::mat4& transform);
-
-		struct GpuInstance
-		{
-			GpuTransform transform{};
-			u32 material_index{};
-			u32 unused[3]{};
-		};
-
-		struct GpuCandidate
-		{
-			u32 instance_index{};
-			u32 draw_index{};
-		};
-
-		/* A light without a range is not there. As laid out in LocalLights.hlsl. */
-		struct GpuLight
-		{
-			lma::vec3 position{};
-			float range{};
-			lma::vec3 intensity{};
-			float cone_scale{};
-			lma::vec3 direction{};
-			float cone_offset{};
-		};
-		static GpuLight CreateGpuLight(const PointLight& light);
-		static GpuLight CreateGpuLight(const SpotLight& light);
-		LightHandle AddGpuLight(const GpuLight& light);
-		void SetGpuLight(LightHandle light, const GpuLight& value);
+		static gpu::LocalLight CreateGpuLight(const PointLight& light);
+		static gpu::LocalLight CreateGpuLight(const SpotLight& light);
+		LightHandle AddGpuLight(const gpu::LocalLight& light);
+		void SetGpuLight(LightHandle light, const gpu::LocalLight& value);
 
 		struct TextureUpload
 		{
@@ -197,7 +139,7 @@ namespace l3d
 		struct MeshUpload
 		{
 			MeshHandle mesh{};
-			std::vector<GpuVertex> vertices{};
+			std::vector<gpu::Vertex> vertices{};
 			std::vector<u32> indices{};
 		};
 
@@ -235,7 +177,7 @@ namespace l3d
 		SlotMap<MeshTag, StoredMesh> meshes{ "mesh" };
 		SlotMap<MaterialTag, StoredMaterial> materials{ "material" };
 		SlotMap<InstanceTag, StoredInstance> instances{ "instance" };
-		SlotMap<LightTag, GpuLight> lights{ "light" };
+		SlotMap<LightTag, gpu::LocalLight> lights{ "light" };
 
 		RangeAllocator vertex_ranges{};
 		RangeAllocator index_ranges{};

@@ -4,11 +4,6 @@
 
 namespace l3d
 {
-	static_assert(sizeof(GpuView) == 80);
-
-	/* As in SunShadow.hlsli */
-	static constexpr u32 shadow_map_border = 8;
-
 	static lma::vec3 column(const lma::mat4& matrix, int index)
 	{
 		return { matrix[index], matrix[4 + index], matrix[8 + index] };
@@ -25,7 +20,7 @@ namespace l3d
 		};
 	}
 
-	GpuView CreateCameraView(const Camera& camera, const CameraRays& rays, const lma::vec2& offset)
+	gpu::View CreateCameraView(const Camera& camera, const CameraRays& rays, const lma::vec2& offset)
 	{
 		const lma::vec3 clip_x = rays.right / lma::vec3::Dot(rays.right, rays.right) + rays.forward * offset.x();
 		const lma::vec3 clip_y = rays.down / lma::vec3::Dot(rays.down, rays.down) + rays.forward * offset.y();
@@ -36,7 +31,7 @@ namespace l3d
 				0.0f, 0.0f, 0.0f, camera.near_plane,
 				rays.forward.x(), rays.forward.y(), rays.forward.z(), 0.0f,
 			},
-			.camera_position = { camera.position, 0.0f },
+			.camera_position = camera.position,
 		};
 	}
 
@@ -49,7 +44,7 @@ namespace l3d
 		const float radius = std::max(center_distance, std::sqrt(corner_distance_squared));
 		return {
 			.center = rays.forward * (center_distance * distance),
-			.texel_size = 2.0f * radius * distance / static_cast<float>(shadow_map_size - 2 * shadow_map_border),
+			.texel_size = 2.0f * radius * distance / static_cast<float>(gpu::shadow_map_size - 2 * gpu::shadow_map_border),
 		};
 	}
 
@@ -66,14 +61,14 @@ namespace l3d
 		return static_cast<float>(snapped_offset - camera_offset);
 	}
 
-	GpuView CreateShadowView(const Camera& camera, const ShadowArea& area, const lma::vec3& direction_to_sun)
+	gpu::View CreateShadowView(const Camera& camera, const ShadowArea& area, const lma::vec3& direction_to_sun)
 	{
 		const bool is_sun_near_zenith = std::abs(direction_to_sun.y()) > 0.9f;
 		const lma::vec3 other_direction = is_sun_near_zenith ? lma::vec3(1.0f, 0.0f, 0.0f) : lma::vec3(0.0f, 1.0f, 0.0f);
 		const lma::vec3 right = lma::vec3::Cross(other_direction, direction_to_sun).GetNormalized();
 		const lma::vec3 up = lma::vec3::Cross(direction_to_sun, right);
 
-		const float half_size = 0.5f * static_cast<float>(shadow_map_size) * area.texel_size;
+		const float half_size = 0.5f * static_cast<float>(gpu::shadow_map_size) * area.texel_size;
 		const float center_x = snap_to_texels(right, camera.position, lma::vec3::Dot(right, area.center), area.texel_size);
 		const float center_y = snap_to_texels(up, camera.position, lma::vec3::Dot(up, area.center), area.texel_size);
 		const float center_z = lma::vec3::Dot(direction_to_sun, area.center);
@@ -88,7 +83,7 @@ namespace l3d
 				clip_z.x(), clip_z.y(), clip_z.z(), 0.5f - center_z / (2.0f * half_size),
 				0.0f, 0.0f, 0.0f, 1.0f,
 			},
-			.camera_position = { camera.position, 0.0f },
+			.camera_position = camera.position,
 		};
 	}
 }

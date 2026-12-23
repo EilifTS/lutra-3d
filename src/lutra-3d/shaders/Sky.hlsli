@@ -1,18 +1,7 @@
 #ifndef LUTRA_3D_SKY_HLSLI
 #define LUTRA_3D_SKY_HLSLI
+#include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-gfx/Bindless.hlsli>
-
-// The light from the sky is always a mix of its three colors, however it is blurred. So the mixes for every direction and
-// roughness are in a texture that does not depend on the colors, which SkyWeights.hlsl fills.
-struct Sky
-{
-    float3 zenith;
-    float unused0;
-    float3 horizon;
-    float unused1;
-    float3 ground;
-    float unused2;
-};
 
 // How much of the light from a direction has the color of the zenith and of the ground. The rest is the horizon.
 float2 GetSkyWeights(float height)
@@ -33,7 +22,7 @@ float3 GetSkyColor(Sky sky, float3 direction)
     return MixSkyColors(sky, GetSkyWeights(direction.y));
 }
 
-static const uint2 sky_weights_size = uint2(64, 16);
+static const uint2 sky_weights_size = uint2(sky_weights_width, sky_weights_height);
 
 // The texture has more texels for directions near the horizon, where the colors change the most
 float2 GetSkyWeightsCoordinates(float height, float roughness)

@@ -1,11 +1,9 @@
 #ifndef LUTRA_3D_SUN_SHADOW_HLSLI
 #define LUTRA_3D_SUN_SHADOW_HLSLI
 #include "LightingParameters.hlsli"
+#include "Scene.hlsli"
 
 static const uint texels_blurred_to_each_side = 3;
-
-// Leaves room for the blur and the offset from the surface at the edges of a shadow map
-static const uint border_texel_count = 8;
 
 // How much of the light gets through to a position, averaged over 5x5 texels where those in the middle count the most. The
 // average changes smoothly between texels, which takes a sixth row and column.
@@ -71,7 +69,7 @@ float GetSunVisibility(uint view_buffer, LightingParameters lighting, float3 rel
 
     // The sharpest one that the position is inside of. Each is inside of the next, and everything that can be seen is inside
     // of the last.
-    const float inside_of_border = 1.0 - 2.0 * border_texel_count / shadow_map_size;
+    const float inside_of_border = 1.0 - 2.0 * shadow_map_border / shadow_map_size;
     const uint last_cascade = cascade_count - 1;
     const uint too_small_cascades = dot(select(distances_from_center >= inside_of_border, 1.0, 0.0), 1.0);
     const uint cascade = min(too_small_cascades, last_cascade);

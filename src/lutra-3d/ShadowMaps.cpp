@@ -1,6 +1,6 @@
 #include <lutra-3d/internal/ShadowMaps.h>
 
-#include "GeometryConstants.h"
+#include "shaders/PushConstants.h"
 #include "shaders/ShadowMap.ps.h"
 #include "shaders/ShadowMap.vs.h"
 #include "shaders/ShadowMapCutout.ps.h"
@@ -17,7 +17,7 @@ namespace l3d
 			.ps_code = ps_code,
 			.ds_info = { .depth_enabled = true, .depth_clamp_enabled = true },
 			.color_formats = {},
-			.push_constant_size = sizeof(GeometryConstants),
+			.push_constant_size = sizeof(gpu::GeometryConstants),
 		});
 	}
 
@@ -27,7 +27,7 @@ namespace l3d
 	{
 		for (lgx::DepthStencilBuffer& shadow_map : shadow_maps)
 		{
-			shadow_map = lgx::DepthStencilBuffer(ctx, shadow_map_size, shadow_map_size, lgx::DepthStencilFormat::D32);
+			shadow_map = lgx::DepthStencilBuffer(ctx, gpu::shadow_map_size, gpu::shadow_map_size, lgx::DepthStencilFormat::D32);
 		}
 	}
 
@@ -36,9 +36,9 @@ namespace l3d
 		constexpr float distance_ratio = 3.0f;
 		Cascades cascades{};
 		float distance = shadow_distance;
-		for (u32 i = 0; i < cascade_count; i++)
+		for (u32 i = 0; i < gpu::cascade_count; i++)
 		{
-			const u32 cascade = cascade_count - 1 - i;
+			const u32 cascade = gpu::cascade_count - 1 - i;
 			const ShadowArea area = GetShadowArea(rays, distance);
 			cascades.views[cascade] = CreateShadowView(camera, area, direction_to_sun);
 			cascades.texel_sizes[cascade] = area.texel_size;
@@ -53,8 +53,8 @@ namespace l3d
 		cmd_buf.Barrier(shadow_map, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::DepthAttachment);
 		cmd_buf.BeginRendering({
 			.depth_target = { .view = shadow_map.DefaultView(), .clear_depth = 0.0f },
-			.width = shadow_map_size,
-			.height = shadow_map_size,
+			.width = gpu::shadow_map_size,
+			.height = gpu::shadow_map_size,
 		});
 	}
 
@@ -64,10 +64,10 @@ namespace l3d
 		cmd_buf.Barrier(shadow_maps[cascade], lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::ShaderRead);
 	}
 
-	std::array<u32, ShadowMaps::cascade_count> ShadowMaps::GetIndices() const
+	lma::uint4 ShadowMaps::GetIndices() const
 	{
-		std::array<u32, cascade_count> indices{};
-		for (u32 cascade = 0; cascade < cascade_count; cascade++)
+		lma::uint4 indices{};
+		for (u32 cascade = 0; cascade < gpu::cascade_count; cascade++)
 		{
 			indices[cascade] = shadow_maps[cascade].Index();
 		}

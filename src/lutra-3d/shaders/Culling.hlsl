@@ -1,18 +1,8 @@
+#include "PushConstants.h"
 #include "Scene.hlsli"
 
 [[vk::push_constant]]
-struct
-{
-    uint view_buffer;
-    uint view_index;
-    uint plane_count;
-    uint instance_buffer;
-    uint candidate_buffer;
-    uint draw_box_buffer;
-    uint draw_arguments_buffer;
-    uint visible_instance_buffer;
-    uint candidate_count;
-} constants;
+CullingConstants constants;
 
 LGX_STORAGE_BUFFERS StructuredBuffer<Candidate> candidate_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<Box> box_buffers[];
@@ -43,7 +33,7 @@ bool IsOutsideOfView(Box box, Instance instance, View view)
 }
 
 // Adds the instances that can be seen to their draws, which start without any
-[numthreads(64, 1, 1)]
+[numthreads(culling_group_size, 1, 1)]
 void CS(uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= constants.candidate_count)

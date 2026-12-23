@@ -1,8 +1,7 @@
 #ifndef LUTRA_3D_SURFACE_TEXTURES_HLSLI
 #define LUTRA_3D_SURFACE_TEXTURES_HLSLI
+#include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-gfx/Bindless.hlsli>
-
-static const uint no_texture = 0xFFFFFFFF;
 
 // White without a texture
 float4 SampleTexture(uint packed_texture, float2 texture_coordinates)

@@ -143,3 +143,6 @@ SDK, configure with `-DLUTRA_GFX_DXC=<path to dxc>`. Then compile all of them wi
 ```
 cmake --build build --target compile-shaders
 ```
+
+That is also needed after a change to `BufferLayouts.h` or `PushConstants.h`, which both C++ and HLSL include. They define what
+the renderer writes for the shaders to read.

@@ -1,13 +1,9 @@
 #include "FullscreenTriangle.hlsli"
+#include "PushConstants.h"
 #include <lutra-gfx/Bindless.hlsli>
 
 [[vk::push_constant]]
-struct
-{
-    uint light_texture;
-    float exposure;
-    uint is_target_srgb;
-} constants;
+TonemappingConstants constants;
 
 // The Khronos PBR Neutral tone mapper, which keeps colors as they are up to a brightness of about 0.8, and makes
 // brighter ones go towards white

@@ -3,14 +3,8 @@
 #include "Brdf.hlsli"
 #include "LightingParameters.hlsli"
 #include "Octahedral.hlsli"
-
-// What the instances were drawn to. The same layout as in Renderer.cpp.
-struct GeometryTextures
-{
-    uint base_color_metallic;
-    uint normal_roughness_occlusion;
-    uint depth;
-};
+#include "PushConstants.h"
+#include "Scene.hlsli"
 
 // The way from the camera to what a pixel shows, for a screen position that goes from -1 to 1 with y pointing down
 float3 GetRay(LightingParameters lighting, float2 screen_position)

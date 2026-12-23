@@ -1,22 +1,13 @@
 #include "FullscreenTriangle.hlsli"
 #include "LitSurface.hlsli"
 #include "Motion.hlsli"
+#include "PushConstants.h"
 
 // Blends each image with those before it. The camera is moved by less than a pixel between them, so after some images
 // every pixel is the average of what is inside of it.
 
 [[vk::push_constant]]
-struct
-{
-    uint light_texture;
-    uint motion_texture;
-    uint depth_texture;
-    uint history_texture;
-    uint view_buffer;
-    uint lighting_buffer;
-    float exposure;
-    uint has_history;
-} constants;
+TemporalAntialiasingConstants constants;
 
 static const float largest_light = 65504.0;
 

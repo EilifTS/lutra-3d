@@ -1,11 +1,9 @@
 #include "Brdf.hlsli"
+#include "PushConstants.h"
 #include "Sky.hlsli"
 
 [[vk::push_constant]]
-struct
-{
-    uint sky_weights_image;
-} constants;
+SkyWeightsConstants constants;
 
 LGX_STORAGE_IMAGES [[vk::image_format("rgba16f")]] RWTexture2D<float4> weights_images[];
 
@@ -61,7 +59,7 @@ float2 AverageDiffuseLight(float height)
 }
 
 // Red and green have the weights for GetBlurredSky, blue and alpha those for GetDiffuseSkylight
-[numthreads(8, 8, 1)]
+[numthreads(sky_weights_group_size, sky_weights_group_size, 1)]
 void CS(uint3 id : SV_DispatchThreadID)
 {
     float height;
