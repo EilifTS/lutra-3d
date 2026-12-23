@@ -13,6 +13,7 @@ namespace l3d
 	static constexpr u64 initial_material_count = 1 << 8;
 	static constexpr u64 initial_instance_count = 1 << 10;
 	static constexpr u64 initial_draw_count = 1 << 8;
+	static constexpr u64 initial_light_count = 1 << 8;
 
 	Scene::Scene(lgx::GraphicsContext& ctx)
 		: vertex_buffer(ctx, initial_vertex_count * sizeof(GpuVertex), lgx::ResourceUsage::ShaderRead)
@@ -24,11 +25,13 @@ namespace l3d
 		, empty_draw_arguments_buffer(ctx, initial_draw_count * sizeof(lgx::DrawIndexedArguments), lgx::ResourceUsage::TransferSrc)
 		, draw_arguments_buffer(ctx, initial_draw_count * sizeof(lgx::DrawIndexedArguments), lgx::ResourceUsage::IndirectRead)
 		, visible_instance_buffer(ctx, initial_instance_count * sizeof(u32), lgx::ResourceUsage::ShaderRead)
+		, light_buffer(ctx, initial_light_count * sizeof(GpuLight), lgx::ResourceUsage::ShaderRead)
 	{
 		static_assert(sizeof(GpuVertex) == 24);
 		static_assert(sizeof(GpuMaterial) == 64);
 		static_assert(sizeof(GpuInstance) == 64);
 		static_assert(sizeof(GpuBox) == 32);
+		static_assert(sizeof(GpuLight) == 48);
 	}
 
 	TextureHandle Scene::AddTexture(lgx::Image image, TextureContent content, TextureWrap wrap)
@@ -152,6 +155,54 @@ namespace l3d
 		return handle;
 	}
 
+	Scene::GpuLight Scene::CreateGpuLight(const PointLight& light)
+	{
+		assert(light.range > 0.0f);
+
+		return {
+			.position = light.position,
+			.range = light.range,
+			.intensity = light.intensity,
+			.cone_offset = 1.0f,
+		};
+	}
+
+	Scene::GpuLight Scene::CreateGpuLight(const SpotLight& light)
+	{
+		constexpr float smallest_cosine_difference = 1e-4f;
+		const float inner_cosine = std::cos(light.inner_angle.ToRadians());
+		const float outer_cosine = std::cos(light.outer_angle.ToRadians());
+		assert(light.range > 0.0f);
+		assert(light.inner_angle.angle <= light.outer_angle.angle && light.outer_angle.ToDegrees() <= 90.01f);
+
+		const float cone_scale = 1.0f / std::max(inner_cosine - outer_cosine, smallest_cosine_difference);
+		return {
+			.position = light.position,
+			.range = light.range,
+			.intensity = light.intensity,
+			.cone_scale = cone_scale,
+			.direction = light.direction.GetNormalized(),
+			.cone_offset = -outer_cosine * cone_scale,
+		};
+	}
+
+	LightHandle Scene::AddLight(const PointLight& light)
+	{
+		return AddGpuLight(CreateGpuLight(light));
+	}
+
+	LightHandle Scene::AddLight(const SpotLight& light)
+	{
+		return AddGpuLight(CreateGpuLight(light));
+	}
+
+	LightHandle Scene::AddGpuLight(const GpuLight& light)
+	{
+		const LightHandle handle = lights.Add(light);
+		changed_lights.push_back(handle.index);
+		return handle;
+	}
+
 	static void require_unused(const char* kind, u32 user_count, const char* users)
 	{
 		if (user_count > 0)
@@ -207,6 +258,12 @@ namespace l3d
 		are_draws_outdated = true;
 	}
 
+	void Scene::RemoveLight(LightHandle light)
+	{
+		lights.Remove(light);
+		changed_lights.push_back(light.index);
+	}
+
 	void Scene::SetMaterial(MaterialHandle material, const Material& value)
 	{
 		StoredMaterial& stored_material = materials.Get(material);
@@ -233,9 +290,25 @@ namespace l3d
 		changed_instances.push_back(instance.index);
 	}
 
+	void Scene::SetLight(LightHandle light, const PointLight& value)
+	{
+		SetGpuLight(light, CreateGpuLight(value));
+	}
+
+	void Scene::SetLight(LightHandle light, const SpotLight& value)
+	{
+		SetGpuLight(light, CreateGpuLight(value));
+	}
+
+	void Scene::SetGpuLight(LightHandle light, const GpuLight& value)
+	{
+		lights.Get(light) = value;
+		changed_lights.push_back(light.index);
+	}
+
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		const std::array<GrowingBuffer*, 9> buffers = {
+		const std::array<GrowingBuffer*, 10> buffers = {
 			&vertex_buffer,
 			&index_buffer,
 			&material_buffer,
@@ -245,6 +318,7 @@ namespace l3d
 			&empty_draw_arguments_buffer,
 			&draw_arguments_buffer,
 			&visible_instance_buffer,
+			&light_buffer,
 		};
 		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); });
 		if (has_outgrown_buffer || !removed_textures.empty())
@@ -259,6 +333,7 @@ namespace l3d
 		UploadMaterials(ctx, cmd_buf);
 		UploadInstances(ctx, cmd_buf);
 		GroupInstances(ctx, cmd_buf);
+		UploadLights(ctx, cmd_buf);
 	}
 
 	void Scene::UploadTextures(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
@@ -486,6 +561,16 @@ namespace l3d
 		replace_content(ctx, cmd_buf, empty_draw_arguments_buffer, arguments);
 		draw_arguments_buffer.Reserve(ctx, arguments.size() * sizeof(lgx::DrawIndexedArguments));
 		visible_instance_buffer.Reserve(ctx, candidates.size() * sizeof(u32));
+	}
+
+	void Scene::UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		light_count = lights.SlotCount();
+		upload_changed(ctx, cmd_buf, light_buffer, light_count, changed_lights, [this](u32 index)
+			{
+				const GpuLight* const light = lights.Find(index);
+				return light != nullptr ? *light : GpuLight{};
+			});
 	}
 
 	u32 Scene::CountDrawnInstances(lgx::GraphicsContext& ctx)

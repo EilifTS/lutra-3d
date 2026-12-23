@@ -18,4 +18,5 @@ namespace l3d
 	using MeshHandle = Handle<struct MeshTag>;
 	using MaterialHandle = Handle<struct MaterialTag>;
 	using InstanceHandle = Handle<struct InstanceTag>;
+	using LightHandle = Handle<struct LightTag>;
 }

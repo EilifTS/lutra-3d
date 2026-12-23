@@ -43,6 +43,8 @@ int main()
 	const l3d::MaterialHandle cube_material = scene.AddMaterial({ .base_color = { 0.1f, 0.25f, 0.6f }, .roughness = 0.4f });
 	const l3d::Transform ground{ .position = { 0.0f, -0.5f, 0.0f }, .scale = { 14.0f, 0.5f, 8.0f } };
 	scene.AddInstance({ .mesh = cube, .material = ground_material, .transform = ground.ToMatrix() });
+	scene.AddLight(l3d::SpotLight{ .position = { -9.0f, 6.0f, 5.0f }, .direction = { 0.3f, -1.0f, -0.4f }, .intensity = { 20.0f, 60.0f, 120.0f }, .range = 15.0f });
+	const l3d::LightHandle circling_light = scene.AddLight(l3d::PointLight{});
 	const l3d::InstanceHandle spinning_cube = scene.AddInstance({ .mesh = cube, .material = cube_material });
 
 	const auto start = std::chrono::steady_clock::now();
@@ -64,6 +66,9 @@ int main()
 		const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
 		const l3d::Transform cube_transform{ .position = { 0.0f, 3.8f, 0.0f }, .rotation = lma::quat::RotationY(seconds) * lma::quat::RotationX(0.6f) };
 		scene.SetTransform(spinning_cube, cube_transform.ToMatrix());
+
+		const lma::vec3 light_position{ 7.0f * std::cos(seconds), 1.0f, 3.5f * std::sin(seconds) };
+		scene.SetLight(circling_light, l3d::PointLight{ .position = light_position, .intensity = { 12.0f, 5.0f, 1.0f }, .range = 8.0f });
 
 		l3d::Camera camera{ .position = { 5.0f * std::sin(0.2f * seconds), 5.5f, 14.0f }, .vertical_field_of_view = lma::Angle::FromDegrees(45.0f) };
 		camera.LookAt({ 0.0f, 1.2f, 0.0f });

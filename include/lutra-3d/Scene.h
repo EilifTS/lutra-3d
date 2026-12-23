@@ -47,20 +47,30 @@ namespace l3d
 		MaterialHandle AddMaterial(const Material& material);
 		InstanceHandle AddInstance(const Instance& instance);
 
+		/* Every light makes rendering a little slower, also those that are far away */
+		LightHandle AddLight(const PointLight& light);
+		LightHandle AddLight(const SpotLight& light);
+
 		/* Meshes and materials can not be removed while an instance uses them, and textures not while a material does.
 		   The next UploadChanges waits for the GPU to finish if a texture was removed. */
 		void RemoveTexture(TextureHandle texture);
 		void RemoveMesh(MeshHandle mesh);
 		void RemoveMaterial(MaterialHandle material);
 		void RemoveInstance(InstanceHandle instance);
+		void RemoveLight(LightHandle light);
 
 		bool Contains(TextureHandle texture) const { return textures.Contains(texture); }
 		bool Contains(MeshHandle mesh) const { return meshes.Contains(mesh); }
 		bool Contains(MaterialHandle material) const { return materials.Contains(material); }
 		bool Contains(InstanceHandle instance) const { return instances.Contains(instance); }
+		bool Contains(LightHandle light) const { return lights.Contains(light); }
 
 		void SetMaterial(MaterialHandle material, const Material& value);
 		void SetTransform(InstanceHandle instance, const lma::mat4& transform);
+
+		/* A light can change from one kind to the other */
+		void SetLight(LightHandle light, const PointLight& value);
+		void SetLight(LightHandle light, const SpotLight& value);
 
 		/* Records the upload of what changed since the last call. Call it once per frame, before rendering the scene, and
 		   not again before that command buffer has been submitted. */
@@ -147,6 +157,21 @@ namespace l3d
 			u32 draw_index{};
 		};
 
+		/* A light without a range is not there. As laid out in LocalLights.hlsli. */
+		struct GpuLight
+		{
+			lma::vec3 position{};
+			float range{};
+			lma::vec3 intensity{};
+			float cone_scale{};
+			lma::vec3 direction{};
+			float cone_offset{};
+		};
+		static GpuLight CreateGpuLight(const PointLight& light);
+		static GpuLight CreateGpuLight(const SpotLight& light);
+		LightHandle AddGpuLight(const GpuLight& light);
+		void SetGpuLight(LightHandle light, const GpuLight& value);
+
 		struct TextureUpload
 		{
 			TextureHandle texture{};
@@ -189,11 +214,13 @@ namespace l3d
 		void UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
 		SlotMap<TextureTag, StoredTexture> textures{ "texture" };
 		SlotMap<MeshTag, StoredMesh> meshes{ "mesh" };
 		SlotMap<MaterialTag, StoredMaterial> materials{ "material" };
 		SlotMap<InstanceTag, Instance> instances{ "instance" };
+		SlotMap<LightTag, GpuLight> lights{ "light" };
 
 		RangeAllocator vertex_ranges{};
 		RangeAllocator index_ranges{};
@@ -202,6 +229,7 @@ namespace l3d
 		std::vector<MeshUpload> pending_meshes{};
 		std::vector<u32> changed_materials{};
 		std::vector<u32> changed_instances{};
+		std::vector<u32> changed_lights{};
 		bool are_draws_outdated{ false };
 
 		/* Kept until the GPU is done with them */
@@ -225,5 +253,8 @@ namespace l3d
 		/* Written by the renderer, for one view after the other. The indices of the visible instances of a draw start at its first instance. */
 		GrowingBuffer draw_arguments_buffer;
 		GrowingBuffer visible_instance_buffer;
+
+		GrowingBuffer light_buffer;
+		u32 light_count{};
 	};
 }

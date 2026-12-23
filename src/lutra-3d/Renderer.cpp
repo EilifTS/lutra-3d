@@ -92,6 +92,8 @@ namespace l3d
 		u32 base_color_metallic_texture{};
 		u32 normal_roughness_occlusion_texture{};
 		u32 depth_texture{};
+		u32 light_buffer{};
+		u32 light_count{};
 	};
 
 	struct TonemappingConstants
@@ -224,7 +226,7 @@ namespace l3d
 
 		PickVisibleInstances(cmd_buf, scene, camera_view);
 		RenderGeometry(cmd_buf, scene);
-		RenderLight(cmd_buf);
+		RenderLight(cmd_buf, scene);
 		RenderTonemapped(cmd_buf, camera.exposure, target);
 	}
 
@@ -483,7 +485,7 @@ namespace l3d
 		cmd_buf.EndRendering();
 	}
 
-	void Renderer::RenderLight(lgx::CommandBuffer& cmd_buf)
+	void Renderer::RenderLight(lgx::CommandBuffer& cmd_buf, Scene& scene)
 	{
 		const LightingConstants constants{
 			.view_buffer = view_buffer.Index(),
@@ -491,6 +493,8 @@ namespace l3d
 			.base_color_metallic_texture = base_color_metallic.Index(),
 			.normal_roughness_occlusion_texture = normal_roughness_occlusion.Index(),
 			.depth_texture = depth.Index(),
+			.light_buffer = scene.light_buffer.Current().Index(),
+			.light_count = scene.light_count,
 		};
 
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);

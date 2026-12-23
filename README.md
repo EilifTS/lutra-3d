@@ -74,6 +74,17 @@ scene.lighting.sky = { .zenith = { 0.3f, 0.4f, 0.7f }, .horizon = { 0.6f, 0.7f, 
 Everything casts shadows up to `shadow_distance` from the camera. They are sharper the shorter it is, and zero turns them
 off, which saves time. `l3d::Sky::Uniform` makes a sky with a single color.
 
+Point lights and spot lights are added to the scene, and can be changed or removed with their handle:
+
+```cpp
+const l3d::LightHandle lamp = scene.AddLight(l3d::PointLight{ .position = { 0.0f, 2.0f, 0.0f }, .intensity = { 8.0f, 6.0f, 3.0f }, .range = 12.0f });
+scene.AddLight(l3d::SpotLight{ .position = { 4.0f, 5.0f, 0.0f }, .direction = { 0.0f, -1.0f, 0.0f }, .intensity = { 20.0f, 20.0f, 20.0f } });
+
+scene.SetLight(lamp, l3d::PointLight{ .position = { 1.0f, 2.0f, 0.0f } });
+```
+
+They do not cast shadows. Every pixel goes through all of them, so each one costs a little time wherever it is.
+
 `samples/sample1.cpp` is a complete program.
 
 ## Loading glTF files

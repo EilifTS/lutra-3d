@@ -46,7 +46,7 @@ namespace l3d
 		void DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index);
 		void RenderShadowMap(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 cascade);
 		void RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene);
-		void RenderLight(lgx::CommandBuffer& cmd_buf);
+		void RenderLight(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, float exposure, lgx::TextureView target);
 
 		lgx::ComputePipeline culling_pipeline{};

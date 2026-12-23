@@ -1,4 +1,5 @@
 #pragma once
+#include <lutra-math/Angle.h>
 #include <lutra-math/Vector.h>
 
 namespace l3d
@@ -30,6 +31,36 @@ namespace l3d
 		static Sky Uniform(const lma::vec3& color) { return { .zenith = color, .horizon = color, .ground = color }; }
 	};
 
+	/* Shines in every direction. It does not cast shadows, so it also lights what is behind something else. */
+	struct PointLight
+	{
+		lma::vec3 position{};
+
+		/* How much light reaches a surface that faces it from one unit away, in the same unit as Sun::illuminance. Twice as
+		   far away there is a quarter of it. */
+		lma::vec3 intensity{ 1.0f, 1.0f, 1.0f };
+
+		/* The light fades out towards this distance, and there is none beyond it */
+		float range{ 10.0f };
+	};
+
+	/* Shines in a cone, and is otherwise like a PointLight */
+	struct SpotLight
+	{
+		lma::vec3 position{};
+
+		/* Of any length */
+		lma::vec3 direction{ 0.0f, -1.0f, 0.0f };
+
+		lma::vec3 intensity{ 1.0f, 1.0f, 1.0f };
+		float range{ 10.0f };
+
+		/* From the direction to where the light starts to fade, and to where there is none. At most 90 degrees. */
+		lma::Angle inner_angle{ lma::Angle::FromDegrees(25.0f) };
+		lma::Angle outer_angle{ lma::Angle::FromDegrees(35.0f) };
+	};
+
+	/* What lights a whole scene */
 	struct Lighting
 	{
 		Sun sun{};
