@@ -25,10 +25,12 @@ set(SYNCHRONIZATION_VALIDATION VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALI
 # The tests that do so only get synchronization validation.
 set(TESTS_THAT_DESTROY_USED_BUFFERS "Scene.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere")
 
+# Tests that run at the same time can corrupt the cache of the validation layer, which makes every test after that fail
 gtest_discover_tests(tests
     TEST_FILTER "-${TESTS_THAT_DESTROY_USED_BUFFERS}"
     PROPERTIES
     ENVIRONMENT VK_LAYER_ENABLES=${GPU_ASSISTED_VALIDATION},${SYNCHRONIZATION_VALIDATION}
+    ENVIRONMENT_MODIFICATION VK_LAYER_USE_INSTRUMENTED_SHADER_CACHE=set:false
     FAIL_REGULAR_EXPRESSION "VL ERROR")
 gtest_discover_tests(tests
     TEST_FILTER "${TESTS_THAT_DESTROY_USED_BUFFERS}"
