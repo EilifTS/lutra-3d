@@ -11,7 +11,7 @@ add_executable(tests antialiasing_tests.cpp camera_tests.cpp culling_tests.cpp l
 target_link_libraries(tests lutra-3d GTest::gtest GTest::gtest_main)
 target_compile_definitions(tests PRIVATE SHADER_DIR="${SHADER_DIR}")
 if (LUTRA_3D_ENABLE_GLTF)
-    target_sources(tests PRIVATE gltf_tests.cpp)
+    target_sources(tests PRIVATE gltf_motion_tests.cpp gltf_tests.cpp)
     target_link_libraries(tests lutra-3d-gltf)
 endif()
 

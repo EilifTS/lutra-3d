@@ -131,8 +131,34 @@ if (!result.model)
 l3d::AddInstances(scene, *result.model, l3d::Transform{ .position = position }.ToMatrix());
 ```
 
-Animations, skins and transparency are among what is not supported yet. `result.warnings` tells what a file has that is not
-shown as it should be.
+The model has the pose that it has in the file. To move it, the file's `nodes`, `skins` and `animations` are in the model too.
+Playing the animations is up to the program, which has to work out the transform from every node to the model, and then
+update the instances:
+
+```cpp
+const std::vector<l3d::InstanceHandle> instances = l3d::AddInstances(scene, model, model_transform);
+
+for (size_t i = 0; i < instances.size(); i++)
+{
+    const l3d::ModelPart& part = model.parts[i];
+    if (!part.skin)
+    {
+        scene.SetTransform(instances[i], model_transform * node_transforms[part.node]);
+        continue;
+    }
+
+    const l3d::ModelSkin& skin = model.skins[*part.skin];
+    std::vector<lma::mat4> joint_matrices{};
+    for (size_t joint = 0; joint < skin.joints.size(); joint++)
+    {
+        joint_matrices.push_back(node_transforms[skin.joints[joint]] * skin.inverse_bind_matrices[joint]);
+    }
+    scene.SetPose(instances[i], joint_matrices);
+}
+```
+
+Transparency and morph targets are among what is not supported yet. `result.warnings` tells what a file has that is not shown
+as it should be.
 
 To look at a file, run the sample `gltf-viewer <path to a file>`.
 

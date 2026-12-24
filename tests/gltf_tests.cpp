@@ -1,11 +1,10 @@
 #include <gtest/gtest.h>
 #include <lutra-3d-gltf/Gltf.h>
 #include "SceneRendering.h"
+#include "TestFolder.h"
 #include <algorithm>
 #include <cstring>
-#include <filesystem>
 #include <fstream>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -14,38 +13,6 @@ namespace
 	constexpr Pixel black{ 0, 0, 0, 255 };
 	const l3d::Lighting sun_and_sky{ .sun = { .direction = { -1.0f, -0.6f, -1.0f }, .illuminance = { 1.5f, 1.5f, 1.5f } }, .sky = l3d::Sky::Uniform({ 0.1f, 0.1f, 0.1f }) };
 	const l3d::Transform in_front_of_the_camera{ .position = { 0.0f, 0.0f, -2.0f } };
-
-	/* A folder that is deleted at the end of the test */
-	class TestFolder
-	{
-	public:
-		TestFolder()
-			: path(std::filesystem::temp_directory_path() / ("lutra_3d_test_" + std::to_string(std::random_device{}())))
-		{
-			std::filesystem::create_directories(path);
-		}
-		~TestFolder() { std::filesystem::remove_all(path); }
-
-		TestFolder(const TestFolder&) = delete;
-		TestFolder& operator=(const TestFolder&) = delete;
-
-		std::string PathOf(const std::string& name) const { return (path / name).string(); }
-
-		std::string Write(const std::string& name, const std::string& content) const
-		{
-			std::ofstream(path / name, std::ios::binary) << content;
-			return PathOf(name);
-		}
-
-	private:
-		std::filesystem::path path{};
-	};
-
-	template <typename T>
-	void Append(std::string& bytes, const std::vector<T>& values)
-	{
-		bytes.append(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(T));
-	}
 
 	/* The same square as AddSquare makes */
 	std::string CreateSquareBuffer()
@@ -328,17 +295,16 @@ TEST(Gltf, LoadGltf_WithUnsupportedFeatures_WarnsAboutEach)
 	const SquareFile file{
 		.material = R"({ "alphaMode": "BLEND" })",
 		.nodes = R"({ "mesh": 0, "scale": [-1, 1, 1] })",
-		.more = R"(, "animations": [{ "channels": [], "samplers": [] }])",
 	};
 
 	const l3d::GltfResult result = l3d::LoadGltf(test.scene, file.WriteTo(folder));
 
 	ASSERT_TRUE(result.model.has_value()) << result.error;
-	for (const std::string& expected : { "Transparent materials", "Mirrored parts", "Animations" })
+	for (const std::string& expected : { "Transparent materials", "Mirrored parts" })
 	{
 		EXPECT_TRUE(std::ranges::any_of(result.warnings, [&](const std::string& warning) { return warning.starts_with(expected); })) << expected;
 	}
-	EXPECT_EQ(result.warnings.size(), 3u);
+	EXPECT_EQ(result.warnings.size(), 2u);
 }
 
 struct BrokenFile

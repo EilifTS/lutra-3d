@@ -10,8 +10,12 @@ FetchContent_MakeAvailable(cgltf)
 
 add_library(lutra-3d-gltf STATIC
     include/lutra-3d-gltf/Gltf.h
+    include/lutra-3d-gltf/Model.h
+    src/Accessors.h
     src/CgltfImplementation.cpp
     src/Gltf.cpp
+    src/NodeReader.cpp
+    src/NodeReader.h
 )
 target_include_directories(lutra-3d-gltf PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(lutra-3d-gltf SYSTEM PRIVATE ${cgltf_SOURCE_DIR})

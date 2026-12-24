@@ -1,4 +1,7 @@
 #include <lutra-3d-gltf/Gltf.h>
+#include "Accessors.h"
+#include "NodeReader.h"
+#include <lutra-3d/JointWeights.h>
 #include <lutra-3d/Material.h>
 #include <lutra-3d/Texture.h>
 #include <lutra-3d/Vertex.h>
@@ -13,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <set>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -25,6 +29,9 @@ namespace l3d
 		{
 			std::vector<Vertex> vertices{};
 			std::vector<u32> indices{};
+
+			/* One for each vertex if something moves them */
+			std::vector<JointWeights> joint_weights{};
 		};
 
 		/* A mesh of a glTF file consists of primitives, which have one material each */
@@ -32,6 +39,10 @@ namespace l3d
 		{
 			const cgltf_primitive* primitive{};
 			lma::mat4 transform{};
+			const cgltf_node* node{};
+
+			/* Null if the primitive does not follow joints */
+			const cgltf_skin* skin{};
 		};
 
 		/* Reads everything from the file before anything is added to a scene, so that the scene is left alone on errors */
@@ -50,10 +61,13 @@ namespace l3d
 
 		private:
 			bool Parse();
-			void WarnAboutUnsupportedFeatures();
 
 			void PlacePrimitives(const cgltf_node& node);
 			bool ReadTriangles(const cgltf_primitive& primitive);
+			bool ReadJointWeights(const cgltf_primitive& primitive, std::vector<JointWeights>& joint_weights);
+
+			bool ReadMotion();
+			bool RequireJoints(const PlacedPrimitive& placed);
 
 			bool ReadImagesOf(const cgltf_material& material);
 			bool ReadImage(const cgltf_image& image);
@@ -68,9 +82,14 @@ namespace l3d
 			std::unique_ptr<cgltf_data, decltype(&cgltf_free)> file{ nullptr, cgltf_free };
 
 			std::vector<PlacedPrimitive> placed_primitives{};
+			std::set<const cgltf_primitive*> skinned_primitives{};
 			std::map<const cgltf_primitive*, Triangles> triangles_by_primitive{};
 			std::map<const cgltf_image*, lgx::Image> images{};
 			std::map<std::tuple<const cgltf_image*, TextureContent, TextureWrap>, TextureHandle> added_textures{};
+
+			/* In the order of the file */
+			std::vector<ModelSkin> skins{};
+			std::vector<ModelAnimation> animations{};
 		};
 	}
 
@@ -89,9 +108,13 @@ namespace l3d
 	std::vector<InstanceHandle> AddInstances(Scene& scene, const Model& model, const lma::mat4& transform)
 	{
 		std::vector<InstanceHandle> instances{};
-		for (const Instance& part : model.parts)
+		for (const ModelPart& part : model.parts)
 		{
 			instances.push_back(scene.AddInstance({ .mesh = part.mesh, .material = part.material, .transform = transform * part.transform }));
+			if (part.skin)
+			{
+				scene.SetPose(instances.back(), model.skins[*part.skin].joint_matrices);
+			}
 		}
 		return instances;
 	}
@@ -132,7 +155,6 @@ namespace l3d
 		{
 			return false;
 		}
-		WarnAboutUnsupportedFeatures();
 
 		const cgltf_scene* scene = file->scene;
 		if (scene == nullptr && file->scenes_count > 0)
@@ -147,11 +169,19 @@ namespace l3d
 		{
 			PlacePrimitives(*scene->nodes[i]);
 		}
+		if (!ReadMotion())
+		{
+			return false;
+		}
 
 		for (const PlacedPrimitive& placed : placed_primitives)
 		{
 			const cgltf_primitive& primitive = *placed.primitive;
 			if (!triangles_by_primitive.contains(&primitive) && !ReadTriangles(primitive))
+			{
+				return false;
+			}
+			if (placed.skin != nullptr && !RequireJoints(placed))
 			{
 				return false;
 			}
@@ -211,35 +241,6 @@ namespace l3d
 		return true;
 	}
 
-	void GltfReader::WarnAboutUnsupportedFeatures()
-	{
-		if (file->animations_count > 0)
-		{
-			Warn("Animations are not supported");
-		}
-		if (file->skins_count > 0)
-		{
-			Warn("Skins are not supported, so everything is shown as it is without bones");
-		}
-	}
-
-	/* glTF stores the columns after each other */
-	static lma::mat4 get_transform(const cgltf_node& node)
-	{
-		std::array<float, 16> columns{};
-		cgltf_node_transform_world(&node, columns.data());
-
-		lma::mat4 transform{};
-		for (int row = 0; row < 4; row++)
-		{
-			for (int column = 0; column < 4; column++)
-			{
-				transform[4 * row + column] = columns[4 * column + row];
-			}
-		}
-		return transform;
-	}
-
 	static bool is_mirroring(const lma::mat4& transform)
 	{
 		const lma::vec3 row0{ transform[0], transform[1], transform[2] };
@@ -248,15 +249,13 @@ namespace l3d
 		return lma::vec3::Dot(row0, lma::vec3::Cross(row1, row2)) < 0.0f;
 	}
 
+	static constexpr const char* mirrored_warning = "Mirrored parts are not supported, and are shown inside out";
+
 	void GltfReader::PlacePrimitives(const cgltf_node& node)
 	{
 		if (node.mesh != nullptr)
 		{
-			const lma::mat4 transform = get_transform(node);
-			if (is_mirroring(transform))
-			{
-				Warn("Mirrored parts are not supported, and are shown inside out");
-			}
+			const lma::mat4 transform = GetTransform(node);
 			if (node.has_mesh_gpu_instancing)
 			{
 				Warn("The extension EXT_mesh_gpu_instancing is not supported, so only one of the instances is shown");
@@ -274,7 +273,23 @@ namespace l3d
 				{
 					Warn("Morph targets are not supported");
 				}
-				placed_primitives.push_back({ .primitive = &primitive, .transform = transform });
+
+				const bool has_joints = cgltf_find_accessor(&primitive, cgltf_attribute_type_joints, 0) != nullptr && cgltf_find_accessor(&primitive, cgltf_attribute_type_weights, 0) != nullptr;
+				if (node.skin != nullptr && has_joints)
+				{
+					skinned_primitives.insert(&primitive);
+					placed_primitives.push_back({ .primitive = &primitive, .transform = Transform{}.ToMatrix(), .node = &node, .skin = node.skin });
+					continue;
+				}
+				if (node.skin != nullptr)
+				{
+					Warn("There are parts with a skin but without joints and weights, which do not follow the skin");
+				}
+				if (is_mirroring(transform))
+				{
+					Warn(mirrored_warning);
+				}
+				placed_primitives.push_back({ .primitive = &primitive, .transform = transform, .node = &node });
 			}
 		}
 
@@ -282,6 +297,49 @@ namespace l3d
 		{
 			PlacePrimitives(*node.children[i]);
 		}
+	}
+
+	bool GltfReader::ReadMotion()
+	{
+		const NodeReader node_reader(*file);
+		for (size_t i = 0; i < file->skins_count; i++)
+		{
+			std::optional<ModelSkin> skin = node_reader.ReadSkin(file->skins[i]);
+			if (!skin)
+			{
+				return Fail("There is a skin without an inverse bind matrix for each joint");
+			}
+			skins.push_back(std::move(*skin));
+		}
+		for (size_t i = 0; i < file->animations_count; i++)
+		{
+			std::optional<ModelAnimation> animation = node_reader.ReadAnimation(file->animations[i]);
+			if (!animation)
+			{
+				return Fail("There is an animation with keyframes that could not be read, or that are not in order");
+			}
+			animations.push_back(std::move(*animation));
+		}
+		return true;
+	}
+
+	/* Every joint that the vertices follow has to be in the skin */
+	bool GltfReader::RequireJoints(const PlacedPrimitive& placed)
+	{
+		const std::vector<lma::mat4>& joint_matrices = skins[cgltf_skin_index(file.get(), placed.skin)].joint_matrices;
+		if (std::ranges::any_of(joint_matrices, is_mirroring))
+		{
+			Warn(mirrored_warning);
+		}
+
+		for (const JointWeights& joint_weights : triangles_by_primitive[placed.primitive].joint_weights)
+		{
+			if (std::ranges::max(joint_weights.joints) >= joint_matrices.size())
+			{
+				return Fail("There is a vertex that follows a joint that is not in the skin");
+			}
+		}
+		return true;
 	}
 
 	static const cgltf_accessor* find_attribute(const cgltf_primitive& primitive, cgltf_attribute_type type)
@@ -295,20 +353,6 @@ namespace l3d
 			}
 		}
 		return nullptr;
-	}
-
-	/* Empty if the attribute does not have the expected type */
-	template <typename Vector>
-	static std::vector<Vector> read_vectors(const cgltf_accessor& accessor, cgltf_type type)
-	{
-		std::vector<Vector> vectors(accessor.count);
-		const size_t float_count = accessor.count * cgltf_num_components(type);
-		static_assert(sizeof(Vector) % sizeof(float) == 0);
-		if (accessor.type != type || cgltf_accessor_unpack_floats(&accessor, reinterpret_cast<float*>(vectors.data()), float_count) != float_count)
-		{
-			return {};
-		}
-		return vectors;
 	}
 
 	/* Every triangle gets vertices of its own, since it has another normal than the ones next to it */
@@ -329,8 +373,87 @@ namespace l3d
 				flat.indices.push_back(static_cast<u32>(flat.vertices.size()));
 				flat.vertices.push_back(vertex);
 			}
+			if (!triangles.joint_weights.empty())
+			{
+				for (size_t corner = 0; corner < 3; corner++)
+				{
+					flat.joint_weights.push_back(triangles.joint_weights[triangles.indices[i + corner]]);
+				}
+			}
 		}
 		return flat;
+	}
+
+	struct Influence
+	{
+		u32 joint{};
+		float weight{};
+	};
+
+	/* The influences that count the most, which are made to have a sum of 1. Without any the vertex follows the first joint. */
+	static JointWeights create_joint_weights(std::vector<Influence>& influences)
+	{
+		JointWeights joint_weights{};
+		std::ranges::stable_sort(influences, std::ranges::greater{}, &Influence::weight);
+		influences.resize(std::min(influences.size(), joint_weights.joints.size()));
+
+		float sum = 0.0f;
+		for (const Influence& influence : influences)
+		{
+			sum += influence.weight;
+		}
+		for (size_t i = 0; i < influences.size(); i++)
+		{
+			joint_weights.joints[i] = influences[i].joint;
+			joint_weights.weights[i] = influences[i].weight / sum;
+		}
+		return joint_weights;
+	}
+
+	bool GltfReader::ReadJointWeights(const cgltf_primitive& primitive, std::vector<JointWeights>& joint_weights)
+	{
+		/* Each set has four joints for every vertex */
+		std::vector<std::vector<lma::vec4>> joint_sets{};
+		std::vector<std::vector<lma::vec4>> weight_sets{};
+		for (int set = 0; ; set++)
+		{
+			const cgltf_accessor* const joints = cgltf_find_accessor(&primitive, cgltf_attribute_type_joints, set);
+			const cgltf_accessor* const weights = cgltf_find_accessor(&primitive, cgltf_attribute_type_weights, set);
+			if (joints == nullptr || weights == nullptr)
+			{
+				break;
+			}
+			joint_sets.push_back(ReadElements<lma::vec4>(*joints, cgltf_type_vec4));
+			weight_sets.push_back(ReadElements<lma::vec4>(*weights, cgltf_type_vec4));
+			const bool are_joints_integers = joints->component_type == cgltf_component_type_r_8u || joints->component_type == cgltf_component_type_r_16u;
+			if (!are_joints_integers || joint_sets.back().empty() || weight_sets.back().empty())
+			{
+				return Fail("The joints and weights of a mesh could not be read");
+			}
+		}
+
+		std::vector<Influence> influences{};
+		for (size_t vertex = 0; vertex < joint_sets.front().size(); vertex++)
+		{
+			influences.clear();
+			for (size_t set = 0; set < joint_sets.size(); set++)
+			{
+				for (int i = 0; i < 4; i++)
+				{
+					const float weight = weight_sets[set][vertex][i];
+					if (weight > 0.0f)
+					{
+						influences.push_back({ .joint = static_cast<u32>(joint_sets[set][vertex][i]), .weight = weight });
+					}
+				}
+			}
+			if (influences.size() > 4)
+			{
+				Warn("Vertices can not follow more than four joints, so some only follow the four that they follow the most");
+			}
+			joint_weights.push_back(create_joint_weights(influences));
+		}
+		return true;
 	}
 
 	bool GltfReader::ReadTriangles(const cgltf_primitive& primitive)
@@ -340,7 +463,7 @@ namespace l3d
 		{
 			return Fail("There is a mesh without positions");
 		}
-		const std::vector<lma::vec3> positions = read_vectors<lma::vec3>(*position_accessor, cgltf_type_vec3);
+		const std::vector<lma::vec3> positions = ReadElements<lma::vec3>(*position_accessor, cgltf_type_vec3);
 		if (positions.empty())
 		{
 			return Fail("The positions of a mesh could not be read");
@@ -349,12 +472,12 @@ namespace l3d
 		std::vector<lma::vec3> normals{};
 		if (const cgltf_accessor* const accessor = find_attribute(primitive, cgltf_attribute_type_normal))
 		{
-			normals = read_vectors<lma::vec3>(*accessor, cgltf_type_vec3);
+			normals = ReadElements<lma::vec3>(*accessor, cgltf_type_vec3);
 		}
 		std::vector<lma::vec2> texture_coordinates{};
 		if (const cgltf_accessor* const accessor = find_attribute(primitive, cgltf_attribute_type_texcoord))
 		{
-			texture_coordinates = read_vectors<lma::vec2>(*accessor, cgltf_type_vec2);
+			texture_coordinates = ReadElements<lma::vec2>(*accessor, cgltf_type_vec2);
 		}
 		if (find_attribute(primitive, cgltf_attribute_type_color) != nullptr)
 		{
@@ -369,6 +492,11 @@ namespace l3d
 				.normal = normals.empty() ? lma::vec3{} : normals[i],
 				.texture_coordinates = texture_coordinates.empty() ? lma::vec2{} : texture_coordinates[i],
 			});
+		}
+
+		if (skinned_primitives.contains(&primitive) && !ReadJointWeights(primitive, triangles.joint_weights))
+		{
+			return false;
 		}
 
 		triangles.indices.resize(primitive.indices != nullptr ? primitive.indices->count : positions.size());
@@ -495,13 +623,39 @@ namespace l3d
 		return true;
 	}
 
+	/* Where a vertex is in the pose of the file. The joints can be empty if there are no joint weights. */
+	static lma::vec3 get_position(const Triangles& triangles, size_t vertex, const lma::mat4& transform, const std::vector<lma::mat4>& joint_matrices)
+	{
+		lma::mat4 matrix = transform;
+		if (!joint_matrices.empty())
+		{
+			const JointWeights& joint_weights = triangles.joint_weights[vertex];
+			matrix = joint_matrices[joint_weights.joints[0]] * joint_weights.weights[0];
+			for (size_t i = 1; i < joint_weights.joints.size(); i++)
+			{
+				matrix += joint_matrices[joint_weights.joints[i]] * joint_weights.weights[i];
+			}
+		}
+
+		const lma::vec3& position = triangles.vertices[vertex].position;
+		lma::vec3 transformed{};
+		for (int axis = 0; axis < 3; axis++)
+		{
+			const lma::vec3 row{ matrix[4 * axis], matrix[4 * axis + 1], matrix[4 * axis + 2] };
+			transformed[axis] = lma::vec3::Dot(row, position) + matrix[4 * axis + 3];
+		}
+		return transformed;
+	}
+
 	Model GltfReader::AddTo(Scene& scene)
 	{
-		Model model{};
+		const NodeReader node_reader(*file);
+		Model model{ .nodes = node_reader.ReadNodes(), .skins = std::move(skins), .animations = std::move(animations) };
 		std::map<const cgltf_primitive*, MeshHandle> added_meshes{};
 		for (const auto& [primitive, triangles] : triangles_by_primitive)
 		{
-			added_meshes[primitive] = scene.AddMesh(triangles.vertices, triangles.indices);
+			const bool is_skinned = !triangles.joint_weights.empty();
+			added_meshes[primitive] = is_skinned ? scene.AddMesh(triangles.vertices, triangles.indices, triangles.joint_weights) : scene.AddMesh(triangles.vertices, triangles.indices);
 			model.meshes.push_back(added_meshes[primitive]);
 		}
 
@@ -517,16 +671,27 @@ namespace l3d
 				added_materials[gltf_material] = scene.AddMaterial(CreateMaterial(scene, model, gltf_material));
 				model.materials.push_back(added_materials[gltf_material]);
 			}
-			model.parts.push_back({ .mesh = added_meshes[placed.primitive], .material = added_materials[gltf_material], .transform = placed.transform });
 
-			for (const Vertex& vertex : triangles_by_primitive[placed.primitive].vertices)
+			ModelPart& part = model.parts.emplace_back();
+			part.mesh = added_meshes[placed.primitive];
+			part.material = added_materials[gltf_material];
+			part.transform = placed.transform;
+			part.node = node_reader.GetIndex(*placed.node);
+			std::vector<lma::mat4> joint_matrices{};
+			if (placed.skin != nullptr)
 			{
+				part.skin = static_cast<u32>(cgltf_skin_index(file.get(), placed.skin));
+				joint_matrices = model.skins[*part.skin].joint_matrices;
+			}
+
+			const Triangles& triangles = triangles_by_primitive[placed.primitive];
+			for (size_t vertex = 0; vertex < triangles.vertices.size(); vertex++)
+			{
+				const lma::vec3 position = get_position(triangles, vertex, placed.transform, joint_matrices);
 				for (int axis = 0; axis < 3; axis++)
 				{
-					const lma::vec3 row{ placed.transform[4 * axis], placed.transform[4 * axis + 1], placed.transform[4 * axis + 2] };
-					const float coordinate = lma::vec3::Dot(row, vertex.position) + placed.transform[4 * axis + 3];
-					lower_corner[axis] = std::min(lower_corner[axis], coordinate);
-					upper_corner[axis] = std::max(upper_corner[axis], coordinate);
+					lower_corner[axis] = std::min(lower_corner[axis], position[axis]);
+					upper_corner[axis] = std::max(upper_corner[axis], position[axis]);
 				}
 			}
 		}
