@@ -2,6 +2,7 @@
 #include <lutra-3d/Camera.h>
 #include <lutra-3d/Scene.h>
 #include <lutra-3d/internal/ShadowMaps.h>
+#include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-3d/internal/TemporalAntialiasing.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
@@ -64,8 +65,8 @@ namespace l3d
 
 		lgx::ComputePipeline culling_pipeline{};
 
-		/* One for each Scene::SurfaceType */
-		std::array<lgx::GraphicsPipeline, Scene::SurfaceType::count> geometry_pipelines{};
+		/* One for each SurfaceType */
+		std::array<lgx::GraphicsPipeline, SurfaceType::count> geometry_pipelines{};
 		lgx::GraphicsPipeline lighting_pipeline{};
 		lgx::GraphicsPipeline local_light_pipeline{};
 		lgx::GraphicsPipeline tonemapping_pipeline{};

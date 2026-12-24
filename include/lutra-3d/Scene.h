@@ -7,6 +7,7 @@
 #include <lutra-3d/Vertex.h>
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
+#include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/RangeAllocator.h>
 #include <lutra-3d/internal/SlotMap.h>
 #include <lutra-gfx/CommandBuffer.h>
@@ -143,26 +144,6 @@ namespace l3d
 			std::vector<u32> indices{};
 		};
 
-		/* What a material needs its own pipeline for */
-		struct SurfaceType
-		{
-			bool is_cutout{};
-			bool is_double_sided{};
-
-			static constexpr u32 count = 4;
-			u32 Index() const { return (is_cutout ? 1 : 0) + (is_double_sided ? 2 : 0); }
-			static SurfaceType FromIndex(u32 index) { return { .is_cutout = index % 2 == 1, .is_double_sided = index / 2 == 1 }; }
-		};
-		static SurfaceType GetSurfaceType(const Material& material);
-
-		/* The draws with the same type of surface, which follow each other. Each draws every visible instance of one mesh. */
-		struct DrawRange
-		{
-			SurfaceType surface_type{};
-			u32 first_draw{};
-			u32 draw_count{};
-		};
-
 		/* The index and sampler of a texture, as SampleTexture of Scene.hlsli takes it */
 		u32 PackTexture(TextureHandle texture);
 
@@ -170,7 +151,7 @@ namespace l3d
 		void UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
-		void GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadDraws(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
 		SlotMap<TextureTag, StoredTexture> textures{ "texture" };
@@ -202,19 +183,7 @@ namespace l3d
 		/* Where the instances were at the UploadChanges before the last one */
 		GrowingBuffer previous_transform_buffer;
 
-		/* What the renderer picks the visible instances from */
-		GrowingBuffer candidate_buffer;
-		u32 candidate_count{};
-
-		/* The box and arguments of each draw. The arguments have no instances yet. */
-		GrowingBuffer draw_box_buffer;
-		GrowingBuffer empty_draw_arguments_buffer;
-		std::vector<DrawRange> draw_ranges{};
-		u32 draw_count{};
-
-		/* Written by the renderer, for one view after the other. The indices of the visible instances of a draw start at its first instance. */
-		GrowingBuffer draw_arguments_buffer;
-		GrowingBuffer visible_instance_buffer;
+		InstanceDraws draws;
 
 		GrowingBuffer light_buffer;
 		u32 light_count{};

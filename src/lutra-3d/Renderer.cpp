@@ -76,7 +76,7 @@ namespace l3d
 		{
 			for (const bool is_double_sided : { false, true })
 			{
-				const Scene::SurfaceType type{ .is_cutout = is_cutout, .is_double_sided = is_double_sided };
+				const SurfaceType type{ .is_cutout = is_cutout, .is_double_sided = is_double_sided };
 				geometry_pipelines[type.Index()] = create_geometry_pipeline(ctx, is_cutout, is_double_sided);
 			}
 		}
@@ -217,15 +217,15 @@ namespace l3d
 
 	void Renderer::PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index)
 	{
-		if (scene.candidate_count == 0)
+		if (scene.draws.CandidateCount() == 0)
 		{
 			return;
 		}
 
-		lgx::Buffer& draw_arguments = scene.draw_arguments_buffer.Current();
-		lgx::Buffer& visible_instances = scene.visible_instance_buffer.Current();
+		lgx::Buffer& draw_arguments = scene.draws.Arguments();
+		lgx::Buffer& visible_instances = scene.draws.VisibleInstances();
 		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::IndirectRead, lgx::ResourceUsage::TransferDst);
-		cmd_buf.CopyBuffer(scene.empty_draw_arguments_buffer.Current(), draw_arguments, scene.draw_count * sizeof(lgx::DrawIndexedArguments));
+		cmd_buf.CopyBuffer(scene.draws.EmptyArguments(), draw_arguments, scene.draws.DrawCount() * sizeof(lgx::DrawIndexedArguments));
 		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ComputeReadWrite);
 		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeWrite);
 
@@ -237,15 +237,15 @@ namespace l3d
 			.view_index = view_index,
 			.plane_count = view_index == gpu::camera_view ? all_planes : all_but_the_near_plane,
 			.instance_buffer = scene.instance_buffer.Current().Index(),
-			.candidate_buffer = scene.candidate_buffer.Current().Index(),
-			.draw_box_buffer = scene.draw_box_buffer.Current().Index(),
+			.candidate_buffer = scene.draws.Candidates().Index(),
+			.draw_box_buffer = scene.draws.Boxes().Index(),
 			.draw_arguments_buffer = draw_arguments.Index(),
 			.visible_instance_buffer = visible_instances.Index(),
-			.candidate_count = scene.candidate_count,
+			.candidate_count = scene.draws.CandidateCount(),
 		};
 		cmd_buf.BindPipeline(culling_pipeline);
 		cmd_buf.PushConstants(&constants, sizeof(constants));
-		cmd_buf.Dispatch((scene.candidate_count + gpu::culling_group_size - 1) / gpu::culling_group_size, 1, 1);
+		cmd_buf.Dispatch((scene.draws.CandidateCount() + gpu::culling_group_size - 1) / gpu::culling_group_size, 1, 1);
 
 		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::IndirectRead);
 		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ComputeWrite, lgx::ResourceUsage::ShaderRead);
@@ -261,14 +261,14 @@ namespace l3d
 			.material_buffer = scene.material_buffer.Current().Index(),
 			.instance_buffer = scene.instance_buffer.Current().Index(),
 			.previous_transform_buffer = scene.previous_transform_buffer.Current().Index(),
-			.visible_instance_buffer = scene.visible_instance_buffer.Current().Index(),
+			.visible_instance_buffer = scene.draws.VisibleInstances().Index(),
 		};
 
-		for (const Scene::DrawRange& range : scene.draw_ranges)
+		for (const InstanceDraws::Range& range : scene.draws.Ranges())
 		{
 			cmd_buf.BindPipeline(view_index == gpu::camera_view ? geometry_pipelines[range.surface_type.Index()] : shadow_maps.GetPipeline(range.surface_type.is_cutout));
 			cmd_buf.PushConstants(&constants, sizeof(constants));
-			cmd_buf.DrawIndexedIndirect(scene.draw_arguments_buffer.Current(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
+			cmd_buf.DrawIndexedIndirect(scene.draws.Arguments(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
 		}
 	}
 
