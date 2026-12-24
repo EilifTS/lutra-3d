@@ -236,7 +236,7 @@ namespace l3d
 			.view_buffer = view_buffer.Index(),
 			.view_index = view_index,
 			.plane_count = view_index == gpu::camera_view ? all_planes : all_but_the_near_plane,
-			.instance_buffer = scene.instance_buffer.Current().Index(),
+			.instance_buffer = scene.instance_transforms.Instances().Index(),
 			.candidate_buffer = scene.draws.Candidates().Index(),
 			.draw_box_buffer = scene.draws.Boxes().Index(),
 			.draw_arguments_buffer = draw_arguments.Index(),
@@ -259,8 +259,8 @@ namespace l3d
 			.view_index = view_index,
 			.vertex_buffer = scene.vertex_buffer.Current().Index(),
 			.material_buffer = scene.material_buffer.Current().Index(),
-			.instance_buffer = scene.instance_buffer.Current().Index(),
-			.previous_transform_buffer = scene.previous_transform_buffer.Current().Index(),
+			.instance_buffer = scene.instance_transforms.Instances().Index(),
+			.previous_transform_buffer = scene.instance_transforms.PreviousTransforms().Index(),
 			.visible_instance_buffer = scene.draws.VisibleInstances().Index(),
 		};
 

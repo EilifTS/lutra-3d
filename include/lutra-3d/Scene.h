@@ -9,6 +9,7 @@
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
 #include <lutra-3d/internal/InstanceDraws.h>
+#include <lutra-3d/internal/InstanceTransforms.h>
 #include <lutra-3d/internal/RangeAllocator.h>
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
@@ -18,7 +19,6 @@
 #include <lutra-gfx/Texture.h>
 #include <lutra-math/Matrix.h>
 #include <array>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -129,10 +129,8 @@ namespace l3d
 
 		struct StoredInstance
 		{
-			Instance instance{};
-
-			/* What it was at the last UploadChanges, if it was there already */
-			std::optional<lma::mat4> uploaded_transform{};
+			MeshHandle mesh{};
+			MaterialHandle material{};
 		};
 
 		static gpu::Transform CreateGpuTransform(const lma::mat4& transform);
@@ -162,7 +160,6 @@ namespace l3d
 		void UploadTextures(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
-		void UploadInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadDraws(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
@@ -179,9 +176,6 @@ namespace l3d
 		std::vector<TextureUpload> pending_textures{};
 		std::vector<MeshUpload> pending_meshes{};
 		std::vector<u32> changed_materials{};
-		std::vector<u32> changed_instances{};
-		std::vector<InstanceHandle> added_or_moved_instances{};
-		std::vector<u32> outdated_previous_transforms{};
 		std::vector<u32> changed_lights{};
 		bool are_draws_outdated{ false };
 		bool are_boxes_outdated{ false };
@@ -192,11 +186,8 @@ namespace l3d
 		GrowingBuffer vertex_buffer;
 		GrowingBuffer index_buffer;
 		GrowingBuffer material_buffer;
-		GrowingBuffer instance_buffer;
 
-		/* Where the instances were at the UploadChanges before the last one */
-		GrowingBuffer previous_transform_buffer;
-
+		InstanceTransforms instance_transforms;
 		Skinning skinning;
 
 		/* The skinned instances come first, in the order of the skinning, and then the meshes by their index */

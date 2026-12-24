@@ -34,6 +34,15 @@ namespace l3d
 		cmd_buf.Barrier(buffer, lgx::ResourceUsage::TransferDst, read_usage);
 	}
 
+	void GrowingBuffer::Grow(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, u64 size)
+	{
+		if (size > buffer.Size())
+		{
+			BeginWrites(ctx, cmd_buf, size);
+			EndWrites(cmd_buf);
+		}
+	}
+
 	void GrowingBuffer::Reserve(lgx::GraphicsContext& ctx, u64 size)
 	{
 		if (size > buffer.Size())

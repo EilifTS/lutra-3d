@@ -30,6 +30,28 @@ TEST(Scene, SetTransform_MovesTheInstance)
 	EXPECT_NE(after.At(0.5f, 0.0f), black);
 }
 
+TEST(Scene, SetTransform_OfEveryOtherInstance_LeavesThoseBetweenThem)
+{
+	SceneTest test{};
+	test.scene.lighting = only_sun;
+	const auto mesh = AddSquare(test.scene);
+	const auto material = test.scene.AddMaterial({});
+	const auto left = test.scene.AddInstance({ .mesh = mesh, .material = material, .transform = At({ 1000.0f, 0.0f, -8.0f }) });
+	test.scene.AddInstance({ .mesh = mesh, .material = material, .transform = At({ 0.0f, 0.0f, -8.0f }) });
+	const auto right = test.scene.AddInstance({ .mesh = mesh, .material = material, .transform = At({ 1000.0f, 0.0f, -8.0f }) });
+	test.Render();
+
+	test.scene.SetTransform(right, At({ 4.0f, 0.0f, -8.0f }));
+	test.scene.SetTransform(left, At({ -4.0f, 0.0f, -8.0f }));
+	const RenderedImage image = test.Render();
+
+	EXPECT_NE(image.At(-0.5f, 0.0f), black);
+	EXPECT_EQ(image.At(-0.25f, 0.0f), black);
+	EXPECT_NE(image.Middle(), black);
+	EXPECT_EQ(image.At(0.25f, 0.0f), black);
+	EXPECT_NE(image.At(0.5f, 0.0f), black);
+}
+
 TEST(Scene, SetMaterial_ChangesEveryInstanceWithIt)
 {
 	SceneTest test{};

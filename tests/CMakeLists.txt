@@ -7,7 +7,7 @@ FetchContent_Declare(GTest
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(GTest)
 
-add_executable(tests antialiasing_tests.cpp camera_tests.cpp culling_tests.cpp light_tests.cpp material_tests.cpp range_allocator_tests.cpp renderer_tests.cpp scene_tests.cpp shader_layout_tests.cpp shadow_tests.cpp skinning_tests.cpp sky_tests.cpp transform_tests.cpp)
+add_executable(tests antialiasing_tests.cpp camera_tests.cpp culling_tests.cpp instance_transforms_tests.cpp light_tests.cpp material_tests.cpp range_allocator_tests.cpp renderer_tests.cpp scene_tests.cpp shader_layout_tests.cpp shadow_tests.cpp skinning_tests.cpp sky_tests.cpp transform_tests.cpp)
 target_link_libraries(tests lutra-3d GTest::gtest GTest::gtest_main)
 target_compile_definitions(tests PRIVATE SHADER_DIR="${SHADER_DIR}")
 if (LUTRA_3D_ENABLE_GLTF)
@@ -24,7 +24,7 @@ set(SYNCHRONIZATION_VALIDATION VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALI
 
 # GPU-assisted validation reports a buffer that was destroyed after its last use, if something else is rendered after that,
 # and crashes if it was a render target. The tests that do so only get synchronization validation.
-set(TESTS_THAT_DESTROY_USED_RESOURCES "Antialiasing.TurnedOffAgain_LeavesNoHistory:Scene.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Skinning.GrowingBeyondTheInitialBuffers_KeepsThePoses")
+set(TESTS_THAT_DESTROY_USED_RESOURCES "Antialiasing.TurnedOffAgain_LeavesNoHistory:InstanceTransforms.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Scene.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Skinning.GrowingBeyondTheInitialBuffers_KeepsThePoses")
 
 # Tests that run at the same time can corrupt the cache of the validation layer, which makes every test after that fail
 gtest_discover_tests(tests

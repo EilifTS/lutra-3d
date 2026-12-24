@@ -79,6 +79,18 @@ namespace l3d::gpu
 		uint2 unused;
 	};
 
+	/* An instance that changed, or that stopped after it moved. InstanceUpdates.hlsl makes a gpu::Instance of it. */
+	struct InstanceUpdate
+	{
+		Transform transform;
+		uint material_index;
+		uint previous_vertex_offset;
+		uint instance_index;
+
+		/* Whether it was not in the last image, so that it has no motion */
+		uint was_added;
+	};
+
 	/* Along the axes of a mesh */
 	struct Box
 	{

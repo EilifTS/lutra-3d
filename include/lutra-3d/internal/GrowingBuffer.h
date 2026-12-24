@@ -22,6 +22,9 @@ namespace l3d
 		void Write(lgx::CommandBuffer& cmd_buf, const void* data, u64 size, u64 offset);
 		void EndWrites(lgx::CommandBuffer& cmd_buf);
 
+		/* Makes room for at least size bytes without writing to it, and outside of other writes */
+		void Grow(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, u64 size);
+
 		/* Makes room for at least size bytes, without keeping the content if that needs another buffer */
 		void Reserve(lgx::GraphicsContext& ctx, u64 size);
 

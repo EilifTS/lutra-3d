@@ -22,6 +22,15 @@ namespace l3d::gpu
 	};
 	static const uint culling_group_size = 64;
 
+	struct InstanceUpdatesConstants
+	{
+		uint update_buffer;
+		uint instance_buffer;
+		uint previous_transform_buffer;
+		uint update_count;
+	};
+	static const uint instance_updates_group_size = 64;
+
 	struct SkinningConstants
 	{
 		uint vertex_buffer;
