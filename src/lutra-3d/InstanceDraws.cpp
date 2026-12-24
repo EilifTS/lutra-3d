@@ -33,8 +33,8 @@ namespace l3d
 		}
 
 		ranges.clear();
+		mesh_index_by_draw.clear();
 		std::vector<gpu::Candidate> candidates{};
-		std::vector<gpu::Box> boxes{};
 		std::vector<lgx::DrawIndexedArguments> arguments{};
 		for (size_t group = 0; group < instances_by_group.size(); group++)
 		{
@@ -52,8 +52,8 @@ namespace l3d
 			}
 			ranges.back().draw_count++;
 
-			const Mesh& mesh = meshes[group % meshes.size()];
-			boxes.push_back(mesh.box);
+			mesh_index_by_draw.push_back(static_cast<u32>(group % meshes.size()));
+			const Mesh& mesh = meshes[mesh_index_by_draw.back()];
 			arguments.push_back({
 				.index_count = mesh.index_count,
 				.first_index = mesh.first_index,
@@ -67,17 +67,27 @@ namespace l3d
 		}
 
 		candidate_count = static_cast<u32>(candidates.size());
-		draw_count = static_cast<u32>(arguments.size());
 		if (candidates.empty())
 		{
 			return;
 		}
 
 		replace_content(ctx, cmd_buf, candidate_buffer, candidates);
-		replace_content(ctx, cmd_buf, box_buffer, boxes);
+		UploadBoxes(ctx, cmd_buf, meshes);
 		replace_content(ctx, cmd_buf, empty_argument_buffer, arguments);
 		argument_buffer.Reserve(ctx, arguments.size() * sizeof(lgx::DrawIndexedArguments));
 		visible_instance_buffer.Reserve(ctx, candidates.size() * sizeof(u32));
+	}
+
+	void InstanceDraws::UploadBoxes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes)
+	{
+		std::vector<gpu::Box> boxes{};
+		boxes.reserve(mesh_index_by_draw.size());
+		for (const u32 mesh_index : mesh_index_by_draw)
+		{
+			boxes.push_back(meshes[mesh_index].box);
+		}
+		replace_content(ctx, cmd_buf, box_buffer, boxes);
 	}
 
 	bool InstanceDraws::HasOutgrownBuffer() const
@@ -100,12 +110,12 @@ namespace l3d
 
 	u32 InstanceDraws::CountVisibleInstances(lgx::GraphicsContext& ctx)
 	{
-		if (draw_count == 0)
+		if (DrawCount() == 0)
 		{
 			return 0;
 		}
 
-		std::vector<lgx::DrawIndexedArguments> arguments(draw_count);
+		std::vector<lgx::DrawIndexedArguments> arguments(DrawCount());
 		lgx::Download(ctx, argument_buffer.Current(), arguments.data(), arguments.size() * sizeof(lgx::DrawIndexedArguments));
 
 		u32 instance_count = 0;

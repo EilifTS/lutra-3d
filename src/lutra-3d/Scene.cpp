@@ -1,4 +1,5 @@
 #include <lutra-3d/Scene.h>
+#include <lutra-3d/internal/BoxAround.h>
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -20,6 +21,7 @@ namespace l3d
 		, material_buffer(ctx, initial_material_count * sizeof(gpu::Material), lgx::ResourceUsage::ShaderRead)
 		, instance_buffer(ctx, initial_instance_count * sizeof(gpu::Instance), lgx::ResourceUsage::ShaderRead)
 		, previous_transform_buffer(ctx, initial_instance_count * sizeof(gpu::Transform), lgx::ResourceUsage::ShaderRead)
+		, skinning(ctx)
 		, draws(ctx)
 		, light_buffer(ctx, initial_light_count * sizeof(gpu::LocalLight), lgx::ResourceUsage::ShaderRead)
 	{
@@ -55,27 +57,13 @@ namespace l3d
 		return pack_snorm16(x) | (pack_snorm16(y) << 16);
 	}
 
-	gpu::Box Scene::GetBoxAround(std::span<const Vertex> vertices)
-	{
-		lma::vec3 lower_corner = vertices.front().position;
-		lma::vec3 upper_corner = lower_corner;
-		for (const Vertex& vertex : vertices)
-		{
-			for (int axis = 0; axis < 3; axis++)
-			{
-				lower_corner[axis] = std::min(lower_corner[axis], vertex.position[axis]);
-				upper_corner[axis] = std::max(upper_corner[axis], vertex.position[axis]);
-			}
-		}
-		return { .center = (lower_corner + upper_corner) * 0.5f, .half_size = (upper_corner - lower_corner) * 0.5f };
-	}
-
 	MeshHandle Scene::AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices)
 	{
 		assert(!indices.empty() && indices.size() % 3 == 0);
 		assert(std::ranges::all_of(indices, [&](u32 index) { return index < vertices.size(); }));
 
 		MeshUpload upload{};
+		BoxAround box_around{};
 		upload.vertices.reserve(vertices.size());
 		for (const Vertex& vertex : vertices)
 		{
@@ -85,6 +73,7 @@ namespace l3d
 				.octahedral_normal = pack_octahedral(vertex.normal),
 				.texture_coordinates = vertex.texture_coordinates,
 			});
+			box_around.Add(position);
 		}
 
 		/* LutraGFX sees the triangles that go clockwise as the front */
@@ -99,10 +88,19 @@ namespace l3d
 			.vertex_count = static_cast<u32>(vertices.size()),
 			.first_index = index_ranges.Allocate(indices.size()),
 			.index_count = static_cast<u32>(indices.size()),
-			.box = GetBoxAround(vertices),
+			.box = box_around.ToBox(),
 		});
 		pending_meshes.push_back(std::move(upload));
 		return pending_meshes.back().mesh;
+	}
+
+	MeshHandle Scene::AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices, std::span<const JointWeights> joint_weights)
+	{
+		const MeshHandle mesh = AddMesh(vertices, indices);
+		StoredMesh& stored_mesh = meshes.Get(mesh);
+		stored_mesh.is_skinned = true;
+		skinning.AddMesh(mesh.index, static_cast<u32>(stored_mesh.first_vertex), vertices, joint_weights);
+		return mesh;
 	}
 
 	/* Each texture that the material uses, once */
@@ -142,10 +140,16 @@ namespace l3d
 
 	InstanceHandle Scene::AddInstance(const Instance& instance)
 	{
-		meshes.Get(instance.mesh).instance_count++;
+		StoredMesh& mesh = meshes.Get(instance.mesh);
+		mesh.instance_count++;
 		materials.Get(instance.material).instance_count++;
 
 		const InstanceHandle handle = instances.Add({ .instance = instance });
+		if (mesh.is_skinned)
+		{
+			const u64 first_vertex = vertex_ranges.Allocate(u64(Skinning::vertices_per_mesh_vertex) * mesh.vertex_count);
+			skinning.AddInstance(handle.index, instance.mesh.index, static_cast<u32>(first_vertex));
+		}
 		changed_instances.push_back(handle.index);
 		added_or_moved_instances.push_back(handle);
 		outdated_previous_transforms.push_back(handle.index);
@@ -231,6 +235,10 @@ namespace l3d
 		vertex_ranges.Free(stored_mesh.first_vertex, stored_mesh.vertex_count);
 		index_ranges.Free(stored_mesh.first_index, stored_mesh.index_count);
 		std::erase_if(pending_meshes, [mesh](const MeshUpload& upload) { return upload.mesh == mesh; });
+		if (stored_mesh.is_skinned)
+		{
+			skinning.RemoveMesh(mesh.index);
+		}
 		meshes.Remove(mesh);
 	}
 
@@ -249,9 +257,15 @@ namespace l3d
 	void Scene::RemoveInstance(InstanceHandle instance)
 	{
 		const Instance& stored_instance = instances.Get(instance).instance;
-		meshes.Get(stored_instance.mesh).instance_count--;
+		StoredMesh& mesh = meshes.Get(stored_instance.mesh);
+		mesh.instance_count--;
 		materials.Get(stored_instance.material).instance_count--;
 
+		if (mesh.is_skinned)
+		{
+			vertex_ranges.Free(skinning.Instances().at(instance.index).first_vertex, u64(Skinning::vertices_per_mesh_vertex) * mesh.vertex_count);
+			skinning.RemoveInstance(instance.index);
+		}
 		instances.Remove(instance);
 		are_draws_outdated = true;
 	}
@@ -294,6 +308,25 @@ namespace l3d
 		added_or_moved_instances.push_back(instance);
 	}
 
+	void Scene::SetPose(InstanceHandle instance, std::span<const lma::mat4> joint_matrices)
+	{
+		const MeshHandle mesh = instances.Get(instance).instance.mesh;
+		if (!meshes.Get(mesh).is_skinned)
+		{
+			FatalError("The instance can not have a pose, its mesh has no joint weights");
+		}
+		const u32 joint_count = skinning.GetJointCount(mesh.index);
+		if (joint_matrices.size() < joint_count)
+		{
+			FatalError("The pose has " + std::to_string(joint_matrices.size()) + " joints, but the mesh needs " + std::to_string(joint_count));
+		}
+
+		std::vector<gpu::Transform> joints(joint_count);
+		std::ranges::transform(joint_matrices.first(joint_count), joints.begin(), CreateGpuTransform);
+		skinning.SetPose(instance.index, std::move(joints));
+		are_boxes_outdated = true;
+	}
+
 	void Scene::SetLight(LightHandle light, const PointLight& value)
 	{
 		SetGpuLight(light, CreateGpuLight(value));
@@ -320,12 +353,13 @@ namespace l3d
 			&previous_transform_buffer,
 			&light_buffer,
 		};
-		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || draws.HasOutgrownBuffer();
+		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || skinning.HasOutgrownBuffer() || draws.HasOutgrownBuffer();
 		if (has_outgrown_buffer || !removed_textures.empty())
 		{
 			ctx.WaitIdle();
 			removed_textures.clear();
 			std::ranges::for_each(buffers, [](GrowingBuffer* buffer) { buffer->DestroyOutgrownBuffer(); });
+			skinning.DestroyOutgrownBuffers();
 			draws.DestroyOutgrownBuffers();
 		}
 
@@ -333,6 +367,7 @@ namespace l3d
 		UploadMeshes(ctx, cmd_buf);
 		UploadMaterials(ctx, cmd_buf);
 		UploadInstances(ctx, cmd_buf);
+		skinning.Upload(ctx, cmd_buf, vertex_buffer.Current());
 		UploadDraws(ctx, cmd_buf);
 		UploadLights(ctx, cmd_buf);
 	}
@@ -360,12 +395,14 @@ namespace l3d
 
 	void Scene::UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		if (pending_meshes.empty())
+		/* Skinned instances need room for their vertices too, without an upload */
+		const u64 vertex_buffer_size = vertex_ranges.Capacity() * sizeof(gpu::Vertex);
+		if (pending_meshes.empty() && vertex_buffer_size <= vertex_buffer.Current().Size())
 		{
 			return;
 		}
 
-		vertex_buffer.BeginWrites(ctx, cmd_buf, vertex_ranges.Capacity() * sizeof(gpu::Vertex));
+		vertex_buffer.BeginWrites(ctx, cmd_buf, vertex_buffer_size);
 		index_buffer.BeginWrites(ctx, cmd_buf, index_ranges.Capacity() * sizeof(u32));
 		for (const MeshUpload& upload : pending_meshes)
 		{
@@ -479,7 +516,12 @@ namespace l3d
 				}
 
 				const Instance& instance = stored_instance->instance;
-				return gpu::Instance{ .transform = CreateGpuTransform(instance.transform), .material_index = instance.material.index };
+				const StoredMesh& mesh = meshes.Get(instance.mesh);
+				return gpu::Instance{
+					.transform = CreateGpuTransform(instance.transform),
+					.material_index = instance.material.index,
+					.previous_vertex_offset = mesh.is_skinned ? mesh.vertex_count : 0,
+				};
 			});
 		upload_changed(ctx, cmd_buf, previous_transform_buffer, instances.SlotCount(), outdated_previous_transforms, [this](u32 index)
 			{
@@ -511,19 +553,56 @@ namespace l3d
 
 	void Scene::UploadDraws(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		if (!are_draws_outdated)
+		if (are_draws_outdated)
 		{
-			return;
+			GroupInstances(ctx, cmd_buf);
+		}
+		else if (are_boxes_outdated)
+		{
+			size_t drawn_mesh = 0;
+			for (const auto& [instance_index, skinned_instance] : skinning.Instances())
+			{
+				drawn_meshes[drawn_mesh].box = skinned_instance.box;
+				drawn_mesh++;
+			}
+			draws.UploadBoxes(ctx, cmd_buf, drawn_meshes);
 		}
 		are_draws_outdated = false;
+		are_boxes_outdated = false;
+	}
 
-		std::vector<InstanceDraws::Mesh> drawn_meshes(meshes.SlotCount());
+	void Scene::GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		drawn_meshes.clear();
+		std::vector<InstanceDraws::Instance> drawn_instances{};
+		drawn_instances.reserve(instances.SlotCount());
+
+		/* A skinned instance has vertices of its own, so it is drawn like a mesh that nothing else uses */
+		for (const auto& [instance_index, skinned_instance] : skinning.Instances())
+		{
+			const Instance& instance = instances.Find(instance_index)->instance;
+			const StoredMesh& mesh = meshes.Get(instance.mesh);
+			drawn_instances.push_back({
+				.instance_index = instance_index,
+				.mesh_index = static_cast<u32>(drawn_meshes.size()),
+				.surface_type = get_surface_type(materials.Get(instance.material).material),
+			});
+			drawn_meshes.push_back({
+				.first_vertex = skinned_instance.first_vertex,
+				.first_index = static_cast<u32>(mesh.first_index),
+				.index_count = mesh.index_count,
+				.box = skinned_instance.box,
+			});
+		}
+
+		const u32 skinned_instance_count = static_cast<u32>(drawn_meshes.size());
+		drawn_meshes.resize(size_t(skinned_instance_count) + meshes.SlotCount());
 		for (u32 mesh_index = 0; mesh_index < meshes.SlotCount(); mesh_index++)
 		{
 			const StoredMesh* const mesh = meshes.Find(mesh_index);
 			if (mesh != nullptr)
 			{
-				drawn_meshes[mesh_index] = {
+				drawn_meshes[skinned_instance_count + mesh_index] = {
 					.first_vertex = static_cast<u32>(mesh->first_vertex),
 					.first_index = static_cast<u32>(mesh->first_index),
 					.index_count = mesh->index_count,
@@ -532,20 +611,20 @@ namespace l3d
 			}
 		}
 
-		std::vector<InstanceDraws::Instance> drawn_instances{};
-		drawn_instances.reserve(instances.SlotCount());
 		for (u32 instance_index = 0; instance_index < instances.SlotCount(); instance_index++)
 		{
 			const StoredInstance* const stored_instance = instances.Find(instance_index);
-			if (stored_instance != nullptr)
+			if (stored_instance == nullptr || meshes.Get(stored_instance->instance.mesh).is_skinned)
 			{
-				const Instance& instance = stored_instance->instance;
-				drawn_instances.push_back({
-					.instance_index = instance_index,
-					.mesh_index = instance.mesh.index,
-					.surface_type = get_surface_type(materials.Get(instance.material).material),
-				});
+				continue;
 			}
+
+			const Instance& instance = stored_instance->instance;
+			drawn_instances.push_back({
+				.instance_index = instance_index,
+				.mesh_index = skinned_instance_count + instance.mesh.index,
+				.surface_type = get_surface_type(materials.Get(instance.material).material),
+			});
 		}
 
 		draws.Upload(ctx, cmd_buf, drawn_meshes, drawn_instances);

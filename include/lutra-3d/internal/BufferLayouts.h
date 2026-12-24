@@ -13,13 +13,14 @@
 namespace l3d::gpu
 {
 	using uint = u32;
+	using uint2 = lma::uint2;
 	using uint3 = lma::uint3;
 	using uint4 = lma::uint4;
 	using float2 = lma::vec2;
 	using float3 = lma::vec3;
 	using float4 = lma::vec4;
 	using Matrix = lma::mat4;
-	static_assert(alignof(uint3) == 4 && alignof(uint4) == 4 && alignof(float2) == 4 && alignof(float3) == 4 && alignof(float4) == 4 && alignof(Matrix) == 4);
+	static_assert(alignof(uint2) == 4 && alignof(uint3) == 4 && alignof(uint4) == 4 && alignof(float2) == 4 && alignof(float3) == 4 && alignof(float4) == 4 && alignof(Matrix) == 4);
 #else
 	typedef row_major float4x4 Matrix;
 #endif
@@ -30,6 +31,13 @@ namespace l3d::gpu
 		float position[3];
 		uint octahedral_normal;
 		float2 texture_coordinates;
+	};
+
+	/* How much a vertex follows each joint. The joints with a weight of 0 are 0 too. */
+	struct JointWeights
+	{
+		uint4 joints;
+		float4 weights;
 	};
 
 	/* Instead of the index of a texture in a material */
@@ -65,7 +73,10 @@ namespace l3d::gpu
 	{
 		Transform transform;
 		uint material_index;
-		uint3 unused;
+
+		/* From a vertex to where it was in the last image, before the transform. Zero for a mesh without joints. */
+		uint previous_vertex_offset;
+		uint2 unused;
 	};
 
 	/* Along the axes of a mesh */

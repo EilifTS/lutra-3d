@@ -30,11 +30,24 @@ float3 GetTranslation(Transform transform)
     return float3(transform.rows[0].w, transform.rows[1].w, transform.rows[2].w);
 }
 
+float3 GetPosition(Vertex vertex)
+{
+    return float3(vertex.position[0], vertex.position[1], vertex.position[2]);
+}
+
+// The cofactor matrix, which keeps normals perpendicular to a surface that is scaled more along one axis than another
+float3x3 GetNormalMatrix(float3x3 rotation_and_scale)
+{
+    return float3x3(
+        cross(rotation_and_scale[1], rotation_and_scale[2]),
+        cross(rotation_and_scale[2], rotation_and_scale[0]),
+        cross(rotation_and_scale[0], rotation_and_scale[1]));
+}
+
 // The two translations are subtracted from each other first, since both are large far away from the origin
 float3 GetRelativePosition(Vertex vertex, Transform transform, View view)
 {
-    const float3 position = float3(vertex.position[0], vertex.position[1], vertex.position[2]);
-    return mul(GetRotationAndScale(transform), position) + (GetTranslation(transform) - view.camera_position);
+    return mul(GetRotationAndScale(transform), GetPosition(vertex)) + (GetTranslation(transform) - view.camera_position);
 }
 
 #endif

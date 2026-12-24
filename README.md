@@ -73,6 +73,20 @@ if (image.Load("bricks.jpg"))
 
 The content is `Values` for textures that are not colors, such as normals and roughness.
 
+Meshes can bend with joints, for characters and other things that move by themselves. Each vertex follows up to four joints,
+with weights that add up to 1:
+
+```cpp
+const std::vector<l3d::JointWeights> joint_weights = { { .joints = { 0, 1 }, .weights = { 0.25f, 0.75f } }, ... };
+const l3d::MeshHandle arm = scene.AddMesh(vertices, indices, joint_weights);
+const l3d::InstanceHandle instance = scene.AddInstance({ .mesh = arm, .material = material });
+
+scene.SetPose(instance, joint_matrices);
+```
+
+The joint matrices take the vertices from where they are in the mesh to where they are in the pose, so an instance without a
+pose looks like the mesh. Every instance has a pose of its own, and needs memory on the GPU for its vertices.
+
 The sun and the sky light the scene, and can be changed at any time:
 
 ```cpp

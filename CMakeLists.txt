@@ -55,6 +55,7 @@ lutra_gfx_compile_shader(${SHADER_DIR}/Geometry.hlsl ps ${SHADER_DIR}/GeometryCu
 lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl vs ${SHADER_DIR}/ShadowMapCutout.vs.h ${SHADER_INCLUDES} -D IS_CUTOUT)
 lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl ps ${SHADER_DIR}/ShadowMapCutout.ps.h ${SHADER_INCLUDES} -D IS_CUTOUT)
 lutra_gfx_compile_shader(${SHADER_DIR}/Culling.hlsl cs ${SHADER_DIR}/Culling.cs.h ${SHADER_INCLUDES})
+lutra_gfx_compile_shader(${SHADER_DIR}/Skinning.hlsl cs ${SHADER_DIR}/Skinning.cs.h ${SHADER_INCLUDES})
 lutra_gfx_compile_shader(${SHADER_DIR}/SkyWeights.hlsl cs ${SHADER_DIR}/SkyWeights.cs.h ${SHADER_INCLUDES})
 
 # Loading of glTF files

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "SceneRendering.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -33,14 +34,21 @@ namespace
 		}
 
 		/* A wall with stripes that are each four pixels wide */
-		l3d::InstanceHandle AddStripes(const l3d::Transform& transform)
+		l3d::InstanceHandle AddStripes(const l3d::Transform& transform, bool has_joint = false)
 		{
 			const Pixel bright{ 200, 200, 200, 255 };
 			const Pixel dark{ 20, 20, 20, 255 };
 			const l3d::TextureHandle texture = scene.AddTexture(CreateImage(8, 1, { bright, bright, bright, bright, dark, dark, dark, dark }), l3d::TextureContent::Color);
 			const l3d::MaterialHandle material = scene.AddMaterial({ .base_color = {}, .roughness = 1.0f, .emissive = white, .emissive_texture = texture });
 			const float stripe_pair_count = 2.0f * transform.scale.x() / (8.0f * pixel_size);
-			return scene.AddInstance({ .mesh = AddSquare(scene, { .texture_repeats = stripe_pair_count }), .material = material, .transform = transform.ToMatrix() });
+			return scene.AddInstance({ .mesh = AddSquare(scene, { .texture_repeats = stripe_pair_count, .has_joint = has_joint }), .material = material, .transform = transform.ToMatrix() });
+		}
+
+		/* Moves the only joint of the instance to the side */
+		void MoveJoint(l3d::InstanceHandle instance, const l3d::Transform& transform, float pixels)
+		{
+			const l3d::Transform joint{ .position = { pixels * pixel_size / transform.scale.x(), 0.0f, 0.0f } };
+			scene.SetPose(instance, std::array{ joint.ToMatrix() });
 		}
 
 		RenderedImage RenderSettled()
@@ -206,6 +214,40 @@ TEST_P(AntialiasingInMotion, Texture_StaysSharpOnAMovingInstance)
 	EXPECT_LT(GetAverageDifference(image, test.RenderSettled()), largest_blur);
 }
 
+TEST_P(AntialiasingInMotion, Texture_StaysSharpOnMovingJoints)
+{
+	AntialiasingTest test{};
+	const l3d::InstanceHandle stripes = test.AddStripes(wall_transform, true);
+
+	RenderedImage image{};
+	for (int i = 1; i <= moving_image_count; i++)
+	{
+		test.MoveJoint(stripes, wall_transform, i * GetParam());
+		image = test.Render();
+	}
+
+	EXPECT_LT(GetAverageDifference(image, test.RenderSettled()), largest_blur);
+}
+
+TEST_P(AntialiasingInMotion, JointsThatMoveAgainstTheirInstance_LookLikeTheyAreStill)
+{
+	AntialiasingTest test{};
+	const l3d::InstanceHandle stripes = test.AddStripes(wall_transform, true);
+	const RenderedImage still_image = test.RenderSettled();
+
+	l3d::Transform transform = wall_transform;
+	RenderedImage image{};
+	for (int i = 1; i <= moving_image_count; i++)
+	{
+		transform.position += lma::vec3(GetParam() * pixel_size, 0.0f, 0.0f);
+		test.scene.SetTransform(stripes, transform.ToMatrix());
+		test.MoveJoint(stripes, wall_transform, -i * GetParam());
+		image = test.Render();
+	}
+
+	EXPECT_LT(GetAverageDifference(image, still_image), 4.0f);
+}
+
 TEST_P(AntialiasingInMotion, Texture_StaysSharpWithAMovingCamera)
 {
 	AntialiasingTest test{};
@@ -237,6 +279,38 @@ TEST(Antialiasing, InstanceThatStops_IsSharpAgain)
 	}
 
 	EXPECT_LE(GetLargestDifference(test.RenderSettled(), image_before), 8);
+}
+
+TEST(Antialiasing, JointsThatStop_AreSharpAgain)
+{
+	AntialiasingTest test{};
+	const l3d::InstanceHandle stripes = test.AddStripes(wall_transform, true);
+	const RenderedImage image_before = test.RenderSettled();
+
+	/* By two pairs of stripes, which look the same as before */
+	for (int i = 1; i <= 8; i++)
+	{
+		test.MoveJoint(stripes, wall_transform, 2.0f * i);
+		test.Render();
+	}
+
+	EXPECT_LE(GetLargestDifference(test.RenderSettled(), image_before), 8);
+}
+
+TEST(Antialiasing, FirstPose_HasNoMotion)
+{
+	AntialiasingTest test{};
+	test.AddStripes(wall_transform);
+	const RenderedImage image_without_joints = test.Render();
+	AntialiasingTest skinned_test{};
+	const l3d::InstanceHandle stripes = skinned_test.AddStripes({ .position = wall_transform.position + lma::vec3(3.0f, 0.0f, 0.0f), .scale = wall_transform.scale }, true);
+
+	skinned_test.MoveJoint(stripes, wall_transform, -3.0f / pixel_size);
+	RenderedImage image = skinned_test.Render();
+	EXPECT_LE(GetLargestDifference(image, image_without_joints), 1);
+
+	image = skinned_test.Render();
+	EXPECT_LE(GetLargestDifference(image, test.Render()), 1);
 }
 
 TEST(Antialiasing, MovingInstance_LeavesNoTrail)

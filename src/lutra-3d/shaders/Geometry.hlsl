@@ -36,18 +36,14 @@ Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
     const uint instance_index = index_buffers[constants.visible_instance_buffer][instance_id];
     const Instance instance = instance_buffers[constants.instance_buffer][instance_index];
 
-    const float3x3 rotation_and_scale = GetRotationAndScale(instance.transform);
     const float3 relative_position = GetRelativePosition(vertex, instance.transform, view);
 
-    // The cofactor matrix, which keeps normals perpendicular to a surface that is scaled more along one axis than another
-    const float3x3 normal_matrix = float3x3(
-        cross(rotation_and_scale[1], rotation_and_scale[2]),
-        cross(rotation_and_scale[2], rotation_and_scale[0]),
-        cross(rotation_and_scale[0], rotation_and_scale[1]));
+    const float3x3 normal_matrix = GetNormalMatrix(GetRotationAndScale(instance.transform));
 
     const View previous_view = view_buffers[constants.view_buffer][previous_camera_view];
     const Transform previous_transform = transform_buffers[constants.previous_transform_buffer][instance_index];
-    const float3 previous_relative_position = GetRelativePosition(vertex, previous_transform, previous_view);
+    const Vertex previous_vertex = vertex_buffers[constants.vertex_buffer][vertex_id + instance.previous_vertex_offset];
+    const float3 previous_relative_position = GetRelativePosition(previous_vertex, previous_transform, previous_view);
 
     Varyings output;
     output.position = mul(view.clip_from_relative, float4(relative_position, 1.0));

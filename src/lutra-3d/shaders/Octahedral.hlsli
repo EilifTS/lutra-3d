@@ -20,6 +20,12 @@ float3 DecodeOctahedral(float2 position)
     return normalize(float3(z >= 0.0 ? position : FoldLowerHalf(position), z));
 }
 
+uint PackSnorm16x2(float2 values)
+{
+    const int2 rounded = int2(round(clamp(values, -1.0, 1.0) * 32767.0));
+    return (rounded.x & 0xFFFF) | (rounded.y << 16);
+}
+
 float2 UnpackSnorm16x2(uint packed)
 {
     const int2 sign_extended = int2(packed << 16, packed) >> 16;

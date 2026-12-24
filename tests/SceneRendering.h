@@ -105,6 +105,9 @@ struct Square
 
 	/* How often a texture fits in each direction */
 	float texture_repeats{ 1.0f };
+
+	/* Whether every vertex follows a joint, which is the only one */
+	bool has_joint{ false };
 };
 
 /* From -1 to 1, with the front towards positive z whatever the normal is */
@@ -118,5 +121,5 @@ inline l3d::MeshHandle AddSquare(l3d::Scene& scene, const Square& square = {})
 		{ { -1.0f, 1.0f, 0.0f }, square.normal, { 0.0f, 0.0f } },
 	} };
 	const std::array<u32, 6> indices = { 0, 1, 2, 0, 2, 3 };
-	return scene.AddMesh(vertices, indices);
+	return square.has_joint ? scene.AddMesh(vertices, indices, std::array<l3d::JointWeights, 4>{}) : scene.AddMesh(vertices, indices);
 }

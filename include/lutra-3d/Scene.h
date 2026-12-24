@@ -1,5 +1,6 @@
 #pragma once
 #include <lutra-3d/Handle.h>
+#include <lutra-3d/JointWeights.h>
 #include <lutra-3d/Lighting.h>
 #include <lutra-3d/Material.h>
 #include <lutra-3d/Texture.h>
@@ -9,6 +10,7 @@
 #include <lutra-3d/internal/GrowingBuffer.h>
 #include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/RangeAllocator.h>
+#include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
@@ -47,6 +49,10 @@ namespace l3d
 		/* The indices make triangles, whose vertices go counterclockwise when seen from the front. The back is not drawn,
 		   unless the material is double sided. */
 		MeshHandle AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices);
+
+		/* A mesh that bends with its joints, with joint weights for each vertex. SetPose moves the joints of an instance. */
+		MeshHandle AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices, std::span<const JointWeights> joint_weights);
+
 		MaterialHandle AddMaterial(const Material& material);
 		InstanceHandle AddInstance(const Instance& instance);
 
@@ -70,6 +76,13 @@ namespace l3d
 
 		void SetMaterial(MaterialHandle material, const Material& value);
 		void SetTransform(InstanceHandle instance, const lma::mat4& transform);
+
+		/* Takes each vertex to where the joints that it follows do, blended by their weights. The matrices are in the space of
+		   the mesh, before the transform of the instance, and start from the vertices as they were added. For a skeleton that
+		   is where the joint is now, times the inverse of where it was in the mesh.
+
+		   The mesh has to have joint weights. There have to be matrices for all of its joints, and can be more. */
+		void SetPose(InstanceHandle instance, std::span<const lma::mat4> joint_matrices);
 
 		/* A light can change from one kind to the other */
 		void SetLight(LightHandle light, const PointLight& value);
@@ -97,8 +110,6 @@ namespace l3d
 			u32 material_count{};
 		};
 
-		static gpu::Box GetBoxAround(std::span<const Vertex> vertices);
-
 		struct StoredMesh
 		{
 			u64 first_vertex{};
@@ -106,6 +117,7 @@ namespace l3d
 			u64 first_index{};
 			u32 index_count{};
 			gpu::Box box{};
+			bool is_skinned{};
 			u32 instance_count{};
 		};
 
@@ -151,6 +163,7 @@ namespace l3d
 		void UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadDraws(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
@@ -171,6 +184,7 @@ namespace l3d
 		std::vector<u32> outdated_previous_transforms{};
 		std::vector<u32> changed_lights{};
 		bool are_draws_outdated{ false };
+		bool are_boxes_outdated{ false };
 
 		/* Kept until the GPU is done with them */
 		std::vector<lgx::Texture> removed_textures{};
@@ -183,6 +197,10 @@ namespace l3d
 		/* Where the instances were at the UploadChanges before the last one */
 		GrowingBuffer previous_transform_buffer;
 
+		Skinning skinning;
+
+		/* The skinned instances come first, in the order of the skinning, and then the meshes by their index */
+		std::vector<InstanceDraws::Mesh> drawn_meshes{};
 		InstanceDraws draws;
 
 		GrowingBuffer light_buffer;

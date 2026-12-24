@@ -39,6 +39,9 @@ namespace l3d
 		/* Replaces all the draws */
 		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes, std::span<const Instance> instances);
 
+		/* Replaces only the boxes of the draws. The meshes have to be those of the last Upload otherwise. */
+		void UploadBoxes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes);
+
 		/* See GrowingBuffer */
 		bool HasOutgrownBuffer() const;
 		void DestroyOutgrownBuffers();
@@ -51,7 +54,7 @@ namespace l3d
 			u32 draw_count{};
 		};
 		const std::vector<Range>& Ranges() const { return ranges; }
-		u32 DrawCount() const { return draw_count; }
+		u32 DrawCount() const { return static_cast<u32>(mesh_index_by_draw.size()); }
 
 		/* What the visible instances are picked from */
 		lgx::Buffer& Candidates() { return candidate_buffer.Current(); }
@@ -70,7 +73,7 @@ namespace l3d
 
 	private:
 		std::vector<Range> ranges{};
-		u32 draw_count{};
+		std::vector<u32> mesh_index_by_draw{};
 		u32 candidate_count{};
 
 		GrowingBuffer candidate_buffer;

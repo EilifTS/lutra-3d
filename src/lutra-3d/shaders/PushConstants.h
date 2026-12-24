@@ -22,6 +22,22 @@ namespace l3d::gpu
 	};
 	static const uint culling_group_size = 64;
 
+	struct SkinningConstants
+	{
+		uint vertex_buffer;
+		uint joint_weight_buffer;
+		uint joint_buffer;
+		uint first_joint;
+		uint first_joint_weights;
+		uint first_mesh_vertex;
+
+		/* Of the instance, whose vertices in this image are followed by those in the last one */
+		uint first_vertex;
+		uint vertex_count;
+		uint has_last_image;
+	};
+	static const uint skinning_group_size = 64;
+
 	/* Of the shaders that draw instances */
 	struct GeometryConstants
 	{
