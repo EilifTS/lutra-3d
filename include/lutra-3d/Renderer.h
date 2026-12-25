@@ -54,7 +54,7 @@ namespace l3d
 		void CreateRenderTargets(lgx::GraphicsContext& ctx, u32 width, u32 height);
 		void CreateHistory(lgx::GraphicsContext& ctx, u32 width, u32 height);
 
-		void UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky);
+		void UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky, const gpu::Environment& environment);
 
 		/* The camera is the first view, and the shadow maps are those after it */
 		void PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index);

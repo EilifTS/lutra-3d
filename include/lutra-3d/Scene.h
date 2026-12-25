@@ -7,6 +7,7 @@
 #include <lutra-3d/Transform.h>
 #include <lutra-3d/Vertex.h>
 #include <lutra-3d/internal/BufferLayouts.h>
+#include <lutra-3d/internal/EnvironmentFilter.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
 #include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/InstanceTransforms.h>
@@ -16,6 +17,7 @@
 #include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
+#include <lutra-gfx/HdrImage.h>
 #include <lutra-gfx/Image.h>
 #include <lutra-gfx/Texture.h>
 #include <lutra-math/Matrix.h>
@@ -64,19 +66,26 @@ namespace l3d
 		LightHandle AddLight(const PointLight& light);
 		LightHandle AddLight(const SpotLight& light);
 
-		/* Meshes and materials can not be removed while an instance uses them, and textures not while a material does.
-		   The next UploadChanges waits for the GPU to finish if a texture was removed. */
+		/* For Sky::environment. The image has every direction in it, with up at the top, and is usually twice as wide as it is
+		   high. A camera that is not rotated looks at its middle. Light brighter than 65504 becomes that. */
+		EnvironmentHandle AddEnvironment(lgx::HdrImage panorama);
+
+		/* Meshes and materials can not be removed while an instance uses them, textures not while a material does, and the
+		   environment of the sky has to be another one before the next Render. The next UploadChanges waits for the GPU to
+		   finish if a texture or environment was removed. */
 		void RemoveTexture(TextureHandle texture);
 		void RemoveMesh(MeshHandle mesh);
 		void RemoveMaterial(MaterialHandle material);
 		void RemoveInstance(InstanceHandle instance);
 		void RemoveLight(LightHandle light);
+		void RemoveEnvironment(EnvironmentHandle environment);
 
 		bool Contains(TextureHandle texture) const { return textures.Contains(texture); }
 		bool Contains(MeshHandle mesh) const { return meshes.Contains(mesh); }
 		bool Contains(MaterialHandle material) const { return materials.Contains(material); }
 		bool Contains(InstanceHandle instance) const { return instances.Contains(instance); }
 		bool Contains(LightHandle light) const { return lights.Contains(light); }
+		bool Contains(EnvironmentHandle environment) const { return environments.Contains(environment); }
 
 		void SetMaterial(MaterialHandle material, const Material& value);
 		void SetTransform(InstanceHandle instance, const lma::mat4& transform);
@@ -162,6 +171,12 @@ namespace l3d
 			TextureContent content{};
 		};
 
+		struct EnvironmentUpload
+		{
+			EnvironmentHandle environment{};
+			lgx::HdrImage panorama{};
+		};
+
 		struct MeshUpload
 		{
 			MeshHandle mesh{};
@@ -173,7 +188,11 @@ namespace l3d
 		/* The index and sampler of a texture, as SampleTexture of Scene.hlsli takes it */
 		u32 PackTexture(TextureHandle texture);
 
+		/* The environment of the sky */
+		gpu::Environment CreateGpuEnvironment();
+
 		void UploadTextures(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadEnvironments(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
@@ -185,11 +204,13 @@ namespace l3d
 		SlotMap<MaterialTag, StoredMaterial> materials{ "material" };
 		SlotMap<InstanceTag, StoredInstance> instances{ "instance" };
 		SlotMap<LightTag, gpu::LocalLight> lights{ "light" };
+		SlotMap<EnvironmentTag, EnvironmentTextures> environments{ "environment" };
 
 		RangeAllocator vertex_ranges{};
 		RangeAllocator index_ranges{};
 
 		std::vector<TextureUpload> pending_textures{};
+		std::vector<EnvironmentUpload> pending_environments{};
 		std::vector<MeshUpload> pending_meshes{};
 		std::vector<u32> changed_materials{};
 		std::vector<u32> changed_lights{};
@@ -204,6 +225,7 @@ namespace l3d
 		GrowingBuffer index_buffer;
 		GrowingBuffer material_buffer;
 
+		EnvironmentFilter environment_filter;
 		InstanceTransforms instance_transforms;
 		Skinning skinning;
 

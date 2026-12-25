@@ -39,6 +39,16 @@ namespace l3d
 		return color.x() <= 0.0f && color.y() <= 0.0f && color.z() <= 0.0f;
 	}
 
+	static bool is_dark(const Sky& sky)
+	{
+		const bool has_environment = sky.environment != EnvironmentHandle{};
+		if (has_environment)
+		{
+			return sky.environment_brightness <= 0.0f;
+		}
+		return is_black(sky.zenith) && is_black(sky.horizon) && is_black(sky.ground);
+	}
+
 	template <typename Constants>
 	static void draw(lgx::CommandBuffer& cmd_buf, lgx::GraphicsPipeline& pipeline, const Constants& constants, lgx::RenderTarget& target)
 	{
@@ -49,8 +59,7 @@ namespace l3d
 
 	u32 AmbientOcclusion::Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky, const lma::vec2& pattern_shift)
 	{
-		const bool is_dark = is_black(sky.zenith) && is_black(sky.horizon) && is_black(sky.ground);
-		if (is_dark || sky.occlusion_distance <= 0.0f)
+		if (is_dark(sky) || sky.occlusion_distance <= 0.0f)
 		{
 			return gpu::no_texture;
 		}

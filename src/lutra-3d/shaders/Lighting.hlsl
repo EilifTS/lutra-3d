@@ -30,8 +30,8 @@ float3 AddBouncedLight(float visibility, float3 color)
 float3 ReflectSky(LightingParameters lighting, Surface surface, float3 to_viewer, float4 pixel_position)
 {
     const float3 main_direction = GetMainReflection(surface, to_viewer);
-    const float3 reflected_light = GetBlurredSky(lighting.sky, lighting.sky_weights_texture, main_direction, surface.roughness);
-    const float3 diffuse_light = GetDiffuseSkylight(lighting.sky, lighting.sky_weights_texture, surface.normal);
+    const float3 reflected_light = GetBlurredSky(lighting, main_direction, surface.roughness);
+    const float3 diffuse_light = GetDiffuseSkylight(lighting, surface.normal);
     if (constants.occlusion_texture == no_texture)
     {
         return surface.occlusion * ReflectSurroundings(surface, to_viewer, reflected_light, diffuse_light);
@@ -55,16 +55,17 @@ float4 PS(FullscreenVertex input) : SV_Target0
 {
     const LightingParameters lighting = lighting_buffers[constants.lighting_buffer][0];
     const float3 ray = GetRay(lighting, input.screen_position);
+    const float3 to_viewer = -normalize(ray);
+    const float pixel_angle = max(length(ddx(to_viewer)), length(ddy(to_viewer)));
     const float depth = LoadDepth(constants.textures, input.position);
     const bool is_sky = depth == 0.0;
     if (is_sky)
     {
-        return float4(GetSkyColor(lighting.sky, normalize(ray)), 1.0);
+        return float4(GetSkyColor(lighting, -to_viewer, pixel_angle), 1.0);
     }
 
     const Surface surface = LoadSurface(constants.textures, input.position);
     const float3 relative_position = ray * (lighting.near_plane / depth);
-    const float3 to_viewer = -normalize(ray);
     const float3 sunlight = ReflectSun(lighting, surface, relative_position, to_viewer);
     const float3 skylight = ReflectSky(lighting, surface, to_viewer, input.position);
     return float4(sunlight + skylight, 0.0);

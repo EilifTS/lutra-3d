@@ -171,6 +171,29 @@ namespace l3d::gpu
 	static const uint sky_weights_width = 64;
 	static const uint sky_weights_height = 16;
 
+	/* An image of everything around the scene, which is there instead of the sky. The reflections and the diffuse light
+	   have a texel for every direction, see Environment.hlsli. */
+	struct Environment
+	{
+		/* It is no_texture without an environment */
+		uint panorama_texture;
+		uint reflections_texture;
+		uint diffuse_texture;
+		float brightness;
+
+		/* Of the angle that it is turned by around the y axis */
+		float cosine_of_turn;
+		float sine_of_turn;
+
+		/* The mip of the reflections in the roughest surfaces, which is the last one */
+		uint roughest_mip;
+		uint unused;
+	};
+
+	/* The width and height of the last mip of the reflections, and of the diffuse light */
+	static const uint roughest_reflections_size = 8;
+	static const uint diffuse_environment_size = 32;
+
 	struct LightingParameters
 	{
 		/* The direction of a pixel is ray_forward + x * ray_right + y * ray_down, where x and y go from -1 to 1. It has the
@@ -187,6 +210,7 @@ namespace l3d::gpu
 		float3 sun_illuminance;
 		uint sky_weights_texture;
 		Sky sky;
+		Environment environment;
 
 		/* The index and the width of a texel in the scene, for each shadow map */
 		uint4 shadow_maps;

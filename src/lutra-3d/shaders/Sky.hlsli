@@ -1,5 +1,6 @@
 #ifndef LUTRA_3D_SKY_HLSLI
 #define LUTRA_3D_SKY_HLSLI
+#include "Environment.hlsli"
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-gfx/Bindless.hlsli>
 
@@ -17,9 +18,14 @@ float3 MixSkyColors(Sky sky, float2 weights)
     return sky.horizon + weights.x * (sky.zenith - sky.horizon) + weights.y * (sky.ground - sky.horizon);
 }
 
-float3 GetSkyColor(Sky sky, float3 direction)
+// The angle is that between two pixels
+float3 GetSkyColor(LightingParameters lighting, float3 direction, float pixel_angle)
 {
-    return MixSkyColors(sky, GetSkyWeights(direction.y));
+    if (HasEnvironment(lighting.environment))
+    {
+        return GetEnvironmentColor(lighting.environment, direction, pixel_angle);
+    }
+    return MixSkyColors(lighting.sky, GetSkyWeights(direction.y));
 }
 
 static const uint2 sky_weights_size = uint2(sky_weights_width, sky_weights_height);
@@ -41,17 +47,25 @@ void GetHeightAndRoughness(uint2 texel, out float height, out float roughness)
 }
 
 // The average light from around a direction, as wide as the reflection in a surface with this roughness
-float3 GetBlurredSky(Sky sky, uint sky_weights_texture, float3 direction, float roughness)
+float3 GetBlurredSky(LightingParameters lighting, float3 direction, float roughness)
 {
+    if (HasEnvironment(lighting.environment))
+    {
+        return GetBlurredEnvironment(lighting.environment, direction, roughness);
+    }
     const float2 coordinates = GetSkyWeightsCoordinates(clamp(direction.y, -1.0, 1.0), roughness);
-    return MixSkyColors(sky, lgx::textures_2d[sky_weights_texture].SampleLevel(lgx::samplers[lgx::linear_clamp], coordinates, 0.0).xy);
+    return MixSkyColors(lighting.sky, lgx::textures_2d[lighting.sky_weights_texture].SampleLevel(lgx::samplers[lgx::linear_clamp], coordinates, 0.0).xy);
 }
 
 // The average light on a matte surface
-float3 GetDiffuseSkylight(Sky sky, uint sky_weights_texture, float3 normal)
+float3 GetDiffuseSkylight(LightingParameters lighting, float3 normal)
 {
+    if (HasEnvironment(lighting.environment))
+    {
+        return GetDiffuseEnvironment(lighting.environment, normal);
+    }
     const float2 coordinates = GetSkyWeightsCoordinates(clamp(normal.y, -1.0, 1.0), 0.0);
-    return MixSkyColors(sky, lgx::textures_2d[sky_weights_texture].SampleLevel(lgx::samplers[lgx::linear_clamp], coordinates, 0.0).zw);
+    return MixSkyColors(lighting.sky, lgx::textures_2d[lighting.sky_weights_texture].SampleLevel(lgx::samplers[lgx::linear_clamp], coordinates, 0.0).zw);
 }
 
 #endif

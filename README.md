@@ -111,6 +111,26 @@ scene.lighting.sun = { .direction = { -0.4f, -1.0f, -0.6f }, .illuminance = { 3.
 scene.lighting.sky = { .zenith = { 0.3f, 0.4f, 0.7f }, .horizon = { 0.6f, 0.7f, 0.85f }, .ground = { 0.2f, 0.2f, 0.2f } };
 ```
 
+An image of the surroundings can replace the colors of the sky. It is seen behind the objects and in their reflections, and
+lights them:
+
+```cpp
+lgx::HdrImage image;
+if (image.Load("studio.hdr"))
+{
+    scene.lighting.sky.environment = scene.AddEnvironment(std::move(image));
+    scene.lighting.sky.environment_turn = lma::Angle::FromDegrees(90.0f);
+}
+```
+
+These are panoramas with every direction in them, which many sites have as `.hdr` files. `environment_brightness` makes them
+fit the rest of the light. If there is a sun in the image, it lights the scene without shadows, so turn the light of
+`lighting.sun` off or use an image without one. The surroundings are infinitely far away, so this is best outdoors and to
+show single objects.
+
+The GPU prepares an image in the `UploadChanges` after it was added. With 2048 x 1024 pixels it takes about 33 MB of memory on
+the GPU, and with 4096 x 2048 about 96 MB.
+
 Everything casts shadows up to `shadow_distance` from the camera. They are sharper the shorter it is, and zero turns them
 off, which saves time. `l3d::Sky::Uniform` makes a sky with a single color.
 
@@ -185,7 +205,8 @@ for (size_t i = 0; i < instances.size(); i++)
 Transparency and morph targets are among what is not supported yet. `result.warnings` tells what a file has that is not shown
 as it should be.
 
-To look at a file, run the sample `gltf-viewer <path to a file>`.
+To look at a file, run the sample `gltf-viewer <path to a file>`. With the path to an `.hdr` file after that, it is
+shown in those surroundings.
 
 ## Conventions
 The axes are those of glTF: right-handed with y up, and a camera that is not rotated looks along negative z. The front of a

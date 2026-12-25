@@ -445,3 +445,22 @@ TEST(AmbientOcclusion, WithTemporalAntialiasing_FirstImageIsTheSameAsWithout)
 		ExpectNear(image.At(0.1f, y), expected.At(0.1f, y), 1);
 	}
 }
+
+TEST(AmbientOcclusion, WithAnEnvironment_IsTheSameAsWithTheSky)
+{
+	lgx::HdrImage panorama(2, 1);
+	for (u32 i = 0; i < 2 * 4; i++)
+	{
+		panorama.SetData(i, sky_brightness);
+	}
+	const auto use_environment = [&panorama](OcclusionTest& test)
+	{
+		SetSkyBrightness(test, 0.0f);
+		test.scene.lighting.sky.environment = test.scene.AddEnvironment(panorama);
+	};
+
+	const Pixel with_environment = RenderCorner(0.5f, use_environment).Middle();
+
+	EXPECT_LT(with_environment.r, RenderLight(0.8f).r);
+	ExpectNear(with_environment, RenderCorner(0.5f).Middle(), 1);
+}

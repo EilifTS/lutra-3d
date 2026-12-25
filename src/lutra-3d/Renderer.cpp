@@ -144,7 +144,7 @@ namespace l3d
 	void Renderer::Render(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera, lgx::TextureView target)
 	{
 		const Sun& sun = scene.lighting.sun;
-		UploadViews(cmd_buf, camera, sun, scene.lighting.sky);
+		UploadViews(cmd_buf, camera, sun, scene.lighting.sky, scene.CreateGpuEnvironment());
 
 		const bool has_sunlight = sun.illuminance.x() > 0.0f || sun.illuminance.y() > 0.0f || sun.illuminance.z() > 0.0f;
 		if (has_sunlight && sun.shadow_distance > 0.0f)
@@ -180,7 +180,7 @@ namespace l3d
 		RenderTonemapped(cmd_buf, light_texture, camera.exposure, target);
 	}
 
-	void Renderer::UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky)
+	void Renderer::UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky, const gpu::Environment& environment)
 	{
 		const float aspect_ratio = static_cast<float>(Width()) / static_cast<float>(Height());
 		const CameraRays rays = GetCameraRays(camera, aspect_ratio);
@@ -199,6 +199,7 @@ namespace l3d
 			.sun_illuminance = sun.illuminance,
 			.sky_weights_texture = sky_weights.Index(),
 			.sky = { .zenith = sky.zenith, .horizon = sky.horizon, .ground = sky.ground },
+			.environment = environment,
 			.shadow_maps = shadow_maps.GetIndices(),
 			.shadow_texel_sizes = cascades.texel_sizes,
 		};

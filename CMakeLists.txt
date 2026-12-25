@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     lutra-gfx
     GIT_REPOSITORY https://github.com/EilifTS/lutra-gfx.git
-    GIT_TAG 77f98ab2aa2246d3331f501aad9f74a0ceb47202
+    GIT_TAG 6ffe6285589d62ba0c5eaed0f5370120e0b9a340
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(lutra-gfx)
@@ -55,6 +55,8 @@ lutra_gfx_compile_shader(${SHADER_DIR}/Geometry.hlsl ps ${SHADER_DIR}/GeometryCu
 lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl vs ${SHADER_DIR}/ShadowMapCutout.vs.h ${SHADER_INCLUDES} -D IS_CUTOUT)
 lutra_gfx_compile_shader(${SHADER_DIR}/ShadowMap.hlsl ps ${SHADER_DIR}/ShadowMapCutout.ps.h ${SHADER_INCLUDES} -D IS_CUTOUT)
 lutra_gfx_compile_shader(${SHADER_DIR}/Culling.hlsl cs ${SHADER_DIR}/Culling.cs.h ${SHADER_INCLUDES})
+lutra_gfx_compile_shader(${SHADER_DIR}/EnvironmentDiffuse.hlsl cs ${SHADER_DIR}/EnvironmentDiffuse.cs.h ${SHADER_INCLUDES})
+lutra_gfx_compile_shader(${SHADER_DIR}/EnvironmentReflections.hlsl cs ${SHADER_DIR}/EnvironmentReflections.cs.h ${SHADER_INCLUDES})
 lutra_gfx_compile_shader(${SHADER_DIR}/InstanceUpdates.hlsl cs ${SHADER_DIR}/InstanceUpdates.cs.h ${SHADER_INCLUDES})
 lutra_gfx_compile_shader(${SHADER_DIR}/Skinning.hlsl cs ${SHADER_DIR}/Skinning.cs.h ${SHADER_INCLUDES})
 lutra_gfx_compile_shader(${SHADER_DIR}/SkyWeights.hlsl cs ${SHADER_DIR}/SkyWeights.cs.h ${SHADER_INCLUDES})

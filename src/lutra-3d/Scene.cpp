@@ -19,6 +19,7 @@ namespace l3d
 		, attribute_buffer(ctx, initial_vertex_count * sizeof(gpu::VertexAttributes), lgx::ResourceUsage::ShaderRead)
 		, index_buffer(ctx, initial_index_count * sizeof(u32), lgx::ResourceUsage::IndexRead)
 		, material_buffer(ctx, initial_material_count * sizeof(gpu::Material), lgx::ResourceUsage::ShaderRead)
+		, environment_filter(ctx)
 		, instance_transforms(ctx)
 		, skinning(ctx)
 		, draws(ctx)
@@ -214,6 +215,15 @@ namespace l3d
 		return handle;
 	}
 
+	EnvironmentHandle Scene::AddEnvironment(lgx::HdrImage panorama)
+	{
+		assert(panorama.Width() > 0 && panorama.Height() > 0);
+
+		const EnvironmentHandle handle = environments.Add({});
+		pending_environments.push_back({ .environment = handle, .panorama = std::move(panorama) });
+		return handle;
+	}
+
 	static void require_unused(const char* kind, u32 user_count, const char* users)
 	{
 		if (user_count > 0)
@@ -283,6 +293,20 @@ namespace l3d
 	{
 		lights.Remove(light);
 		changed_lights.push_back(light.index);
+	}
+
+	void Scene::RemoveEnvironment(EnvironmentHandle environment)
+	{
+		EnvironmentTextures& stored_textures = environments.Get(environment);
+		const bool was_uploaded = stored_textures.panorama.internal != nullptr;
+		if (was_uploaded)
+		{
+			removed_textures.push_back(std::move(stored_textures.panorama));
+			removed_textures.push_back(std::move(stored_textures.reflections));
+			removed_textures.push_back(std::move(stored_textures.diffuse));
+		}
+		std::erase_if(pending_environments, [environment](const EnvironmentUpload& upload) { return upload.environment == environment; });
+		environments.Remove(environment);
 	}
 
 	static SurfaceType get_surface_type(const Material& material)
@@ -419,6 +443,7 @@ namespace l3d
 		}
 
 		UploadTextures(ctx, cmd_buf);
+		UploadEnvironments(ctx, cmd_buf);
 		UploadMeshes(ctx, cmd_buf);
 		UploadMaterials(ctx, cmd_buf);
 		instance_transforms.Upload(ctx, cmd_buf);
@@ -446,6 +471,39 @@ namespace l3d
 			cmd_buf.Barrier(texture, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
 		}
 		pending_textures.clear();
+	}
+
+	void Scene::UploadEnvironments(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		for (const EnvironmentUpload& upload : pending_environments)
+		{
+			environments.Get(upload.environment) = environment_filter.CreateTextures(ctx, cmd_buf, upload.panorama);
+		}
+		pending_environments.clear();
+	}
+
+	gpu::Environment Scene::CreateGpuEnvironment()
+	{
+		const Sky& sky = lighting.sky;
+		if (sky.environment == EnvironmentHandle{})
+		{
+			return { .panorama_texture = gpu::no_texture };
+		}
+
+		const EnvironmentTextures& textures = environments.Get(sky.environment);
+		if (textures.panorama.internal == nullptr)
+		{
+			FatalError("The environment of the sky needs UploadChanges before it can be rendered");
+		}
+		return {
+			.panorama_texture = textures.panorama.Index(),
+			.reflections_texture = textures.reflections.Index(),
+			.diffuse_texture = textures.diffuse.Index(),
+			.brightness = sky.environment_brightness,
+			.cosine_of_turn = std::cos(sky.environment_turn.ToRadians()),
+			.sine_of_turn = std::sin(sky.environment_turn.ToRadians()),
+			.roughest_mip = textures.reflections.MipCount() - 1,
+		};
 	}
 
 	void Scene::UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)

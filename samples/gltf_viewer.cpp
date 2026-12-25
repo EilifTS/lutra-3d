@@ -4,17 +4,20 @@
 #include <lutra-3d-gltf/Gltf.h>
 #include <lutra-gfx/FrameManager.h>
 #include <lutra-gfx/GraphicsContext.h>
+#include <lutra-gfx/HdrImage.h>
 #include <lutra-gfx/Window.h>
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <utility>
 
-/* Shows a glTF file, with a camera that goes around it */
+/* Shows a glTF file, with a camera that goes around it. An image of the surroundings replaces the sun and the sky. */
 int main(int argument_count, char** arguments)
 {
-	if (argument_count != 2)
+	const bool has_environment = argument_count == 3;
+	if (argument_count != 2 && !has_environment)
 	{
-		std::cerr << "Usage: gltf-viewer <path to a .gltf or .glb file>" << std::endl;
+		std::cerr << "Usage: gltf-viewer <path to a .gltf or .glb file> [path to an .hdr file]" << std::endl;
 		return 1;
 	}
 
@@ -39,6 +42,18 @@ int main(int argument_count, char** arguments)
 	}
 	const l3d::Model& model = *result.model;
 	l3d::AddInstances(scene, model, l3d::Transform{}.ToMatrix());
+
+	if (has_environment)
+	{
+		lgx::HdrImage image;
+		if (!image.Load(arguments[2]))
+		{
+			std::cerr << "Could not load " << arguments[2] << std::endl;
+			return 1;
+		}
+		scene.lighting.sun.illuminance = {};
+		scene.lighting.sky.environment = scene.AddEnvironment(std::move(image));
+	}
 
 	const lma::vec3 middle = (model.lower_corner + model.upper_corner) * 0.5f;
 	const lma::vec3 half_size = (model.upper_corner - model.lower_corner) * 0.5f;

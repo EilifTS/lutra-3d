@@ -1,4 +1,5 @@
 #pragma once
+#include <lutra-3d/Handle.h>
 #include <lutra-math/Angle.h>
 #include <lutra-math/Vector.h>
 
@@ -30,6 +31,16 @@ namespace l3d
 		/* Corners and creases get and reflect less of this light, since what is around them hides a part of the sky. This is how
 		   far apart things can be to do that. Only what is in the image counts. Zero turns it off, which saves time. */
 		float occlusion_distance{ 0.5f };
+
+		/* An image of everything around the scene, from Scene::AddEnvironment, which replaces the colors. It is infinitely far
+		   away. A sun in it lights the scene without shadows, so it is better to have either that or the Sun. */
+		EnvironmentHandle environment{};
+
+		/* What the light from the environment is multiplied by */
+		float environment_brightness{ 1.0f };
+
+		/* Turns the environment counterclockwise, as seen from above */
+		lma::Angle environment_turn{};
 
 		/* The same color in every direction */
 		static Sky Uniform(const lma::vec3& color) { return { .zenith = color, .horizon = color, .ground = color }; }

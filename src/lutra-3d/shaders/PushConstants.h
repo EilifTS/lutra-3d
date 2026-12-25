@@ -123,6 +123,23 @@ namespace l3d::gpu
 	};
 	static const uint sky_weights_group_size = 8;
 
+	struct EnvironmentReflectionsConstants
+	{
+		uint panorama_texture;
+
+		/* The mip that is written to, which decides how rough the surface is */
+		uint reflections_image;
+		uint mip;
+		uint roughest_mip;
+	};
+
+	struct EnvironmentDiffuseConstants
+	{
+		uint panorama_texture;
+		uint diffuse_image;
+	};
+	static const uint environment_group_size = 8;
+
 	struct TemporalAntialiasingConstants
 	{
 		uint light_texture;
