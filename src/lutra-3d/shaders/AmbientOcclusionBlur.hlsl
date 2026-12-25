@@ -7,7 +7,7 @@
 [[vk::push_constant]]
 AmbientOcclusionBlurConstants constants;
 
-float PS(FullscreenVertex input) : SV_Target0
+float4 PS(FullscreenVertex input) : SV_Target0
 {
     const LightingParameters lighting = lighting_buffers[constants.lighting_buffer][0];
     const Texture2D occlusion = lgx::textures_2d[constants.occlusion_texture];
@@ -23,7 +23,7 @@ float PS(FullscreenVertex input) : SV_Target0
     const float3 normal = LoadSurface(constants.textures, input.position).normal;
     const float largest_distance_from_surface = 0.1 * constants.distance;
 
-    float sum = 0.0;
+    float2 sum = 0.0;
     float sum_of_weights = 0.0;
     for (int y = -2; y <= 2; y++)
     {
@@ -40,9 +40,9 @@ float PS(FullscreenVertex input) : SV_Target0
             const float pattern_weight = (abs(x) == 2 ? 0.5 : 1.0) * (abs(y) == 2 ? 0.5 : 1.0);
             const float surface_weight = saturate(1.0 - abs(dot(normal, neighbor_position - position)) / largest_distance_from_surface);
             const float weight = pattern_weight * surface_weight;
-            sum += weight * occlusion.Load(int3(neighbor, 0)).r;
+            sum += weight * occlusion.Load(int3(neighbor, 0)).rg;
             sum_of_weights += weight;
         }
     }
-    return sum / sum_of_weights;
+    return float4(sum / sum_of_weights, 0.0, 1.0);
 }

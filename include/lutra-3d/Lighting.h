@@ -27,8 +27,8 @@ namespace l3d
 		/* Everything below the horizon */
 		lma::vec3 ground{ 0.22f, 0.2f, 0.18f };
 
-		/* Corners and creases get less of this light, since what is around them hides a part of the sky. This is how far apart
-		   things can be to do that. Only what is in the image counts. Zero turns it off, which saves time. */
+		/* Corners and creases get and reflect less of this light, since what is around them hides a part of the sky. This is how
+		   far apart things can be to do that. Only what is in the image counts. Zero turns it off, which saves time. */
 		float occlusion_distance{ 0.5f };
 
 		/* The same color in every direction */

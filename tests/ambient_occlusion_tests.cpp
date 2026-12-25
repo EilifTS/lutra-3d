@@ -7,10 +7,16 @@ namespace
 {
 	const lma::vec3 white{ 1.0f, 1.0f, 1.0f };
 	const l3d::Sun no_sun{ .illuminance = {} };
-	constexpr float sky_brightness = 0.8f;
+	const l3d::Material dark{ .base_color = white * 0.1f, .roughness = 1.0f };
+	const l3d::Material bright{ .base_color = white, .roughness = 1.0f };
+
+	/* So that the dark material is about as bright in the image as a bright one is with the dim sky */
+	constexpr float sky_brightness = 5.5f;
+	constexpr float dim_sky_brightness = 0.8f;
 	constexpr float quarter_turn = static_cast<float>(lma::pi / 2.0);
 
-	/* White things that are only lit by a sky with the same color in every direction */
+	/* Things that are only lit by a sky with the same color in every direction. They are dark if nothing else is said, since
+	   light that bounces between them would change how much there is. */
 	struct OcclusionTest : SceneTest
 	{
 		explicit OcclusionTest(float occlusion_distance)
@@ -19,25 +25,31 @@ namespace
 			scene.lighting.sky.occlusion_distance = occlusion_distance;
 		}
 
-		void AddSquareAt(const l3d::Transform& transform, const l3d::Material& material = { .base_color = white, .roughness = 1.0f })
+		void AddSquareAt(const l3d::Transform& transform, const l3d::Material& material = dark)
 		{
 			scene.AddInstance({ .mesh = AddSquare(scene), .material = scene.AddMaterial(material), .transform = transform.ToMatrix() });
 		}
 	};
 
 	/* A wall that is seen from the front, and a floor in front of it. They meet in the middle of the image. */
-	void AddWallAndFloor(OcclusionTest& test, const lma::vec3& corner, float size, const l3d::Material& material = { .base_color = white, .roughness = 1.0f })
+	void AddWallAndFloor(OcclusionTest& test, const lma::vec3& corner, float size, const l3d::Material& material = dark)
 	{
 		test.AddSquareAt({ .position = corner, .scale = white * size }, material);
 		test.AddSquareAt({ .position = corner, .rotation = lma::quat::RotationX(-quarter_turn), .scale = white * size }, material);
+	}
+
+	void SetSkyBrightness(OcclusionTest& test, float brightness)
+	{
+		const float occlusion_distance = test.scene.lighting.sky.occlusion_distance;
+		test.scene.lighting.sky = l3d::Sky::Uniform(white * brightness);
+		test.scene.lighting.sky.occlusion_distance = occlusion_distance;
 	}
 
 	/* What an open surface looks like with a share of the light from the sky */
 	Pixel RenderLight(float share)
 	{
 		OcclusionTest test(0.0f);
-		test.scene.lighting.sky = l3d::Sky::Uniform(white * (share * sky_brightness));
-		test.scene.lighting.sky.occlusion_distance = 0.0f;
+		SetSkyBrightness(test, share * sky_brightness);
 		test.AddSquareAt({ .position = { 0.0f, 0.0f, -1.0f } });
 		return test.Render().Middle();
 	}
@@ -51,10 +63,10 @@ namespace
 		test.camera.LookAt(origin + corner * scale);
 	}
 
-	RenderedImage RenderCorner(float occlusion_distance, const std::function<void(OcclusionTest&)>& change = [](OcclusionTest&) {})
+	RenderedImage RenderCorner(float occlusion_distance, const std::function<void(OcclusionTest&)>& change = [](OcclusionTest&) {}, const l3d::Material& material = dark)
 	{
 		OcclusionTest test(occlusion_distance);
-		AddWallAndFloor(test, corner, 10.0f);
+		AddWallAndFloor(test, corner, 10.0f, material);
 		LookAtTheCorner(test);
 		change(test);
 		return test.Render();
@@ -63,21 +75,27 @@ namespace
 
 TEST(AmbientOcclusion, OpenSurface_GetsAllOfTheLight)
 {
-	const Pixel all_light = RenderLight(1.0f);
+	const l3d::Material mirror{ .base_color = white * 0.1f, .metallic = 1.0f, .roughness = 0.0f };
+	const l3d::Material metal{ .base_color = white * 0.1f, .metallic = 1.0f, .roughness = 0.5f };
 	for (const float angle : { 0.0f, 0.4f, 0.8f, 1.2f, 1.5f })
 	{
-		for (const float turn : { 0.0f, 0.5f })
+		for (const l3d::Material& material : { dark, bright, metal, mirror })
 		{
-			OcclusionTest test(1.0f);
-			test.AddSquareAt({ .position = { 0.0f, 0.0f, -3.0f }, .rotation = lma::quat::RotationZ(turn) * lma::quat::RotationX(-angle), .scale = white * 2.0f });
-
-			const RenderedImage image = test.Render();
-
-			SCOPED_TRACE(testing::Message() << "angle " << angle << ", turn " << turn);
-			int darkened_count = 0;
-			for (const Pixel& pixel : image.pixels)
+			const auto render = [&](float occlusion_distance)
 			{
-				darkened_count += pixel.r < all_light.r - 1 ? 1 : 0;
+				OcclusionTest test(occlusion_distance);
+				test.AddSquareAt({ .position = { 0.0f, 0.0f, -3.0f }, .rotation = lma::quat::RotationZ(0.5f * angle) * lma::quat::RotationX(-angle), .scale = white * 2.0f }, material);
+				return test.Render();
+			};
+
+			const RenderedImage image = render(1.0f);
+			const RenderedImage expected = render(0.0f);
+
+			SCOPED_TRACE(testing::Message() << "angle " << angle << ", roughness " << material.roughness << ", metallic " << material.metallic);
+			int darkened_count = 0;
+			for (size_t i = 0; i < image.pixels.size(); i++)
+			{
+				darkened_count += image.pixels[i].r < expected.pixels[i].r - 1 ? 1 : 0;
 			}
 			EXPECT_EQ(darkened_count, 0);
 		}
@@ -114,6 +132,82 @@ TEST(AmbientOcclusion, AwayFromACorner_ThereIsMoreLight)
 	EXPECT_GT(near_middle, middle + 10);
 	ExpectNear(image.At(0.0f, 0.9f), RenderLight(1.0f), 1);
 	ExpectNear(image.At(0.0f, -0.9f), RenderLight(1.0f), 1);
+}
+
+TEST(AmbientOcclusion, InABrightMirror_ReflectsWhatHidesTheSky)
+{
+	const l3d::Material mirror{ .base_color = white, .metallic = 1.0f, .roughness = 0.0f };
+	const auto render_in_corner = [&](float occlusion_distance, float brightness)
+	{
+		return RenderCorner(occlusion_distance, [&](OcclusionTest& test) { SetSkyBrightness(test, brightness); }, mirror).Middle();
+	};
+
+	const Pixel in_corner = render_in_corner(4.0f, dim_sky_brightness);
+
+	EXPECT_LT(in_corner.r, render_in_corner(0.0f, dim_sky_brightness).r - 3);
+	EXPECT_GT(in_corner.r, render_in_corner(0.0f, 0.75f * dim_sky_brightness).r);
+}
+
+TEST(AmbientOcclusion, InABrightCorner_LightBouncesBetweenTheSides)
+{
+	const auto render_in_corner = [](float occlusion_distance, float brightness)
+	{
+		return RenderCorner(occlusion_distance, [&](OcclusionTest& test) { SetSkyBrightness(test, brightness); }, bright).Middle();
+	};
+
+	const Pixel in_corner = render_in_corner(4.0f, dim_sky_brightness);
+
+	EXPECT_LT(in_corner.r, render_in_corner(0.0f, dim_sky_brightness).r - 3);
+	EXPECT_GT(in_corner.r, render_in_corner(0.0f, 0.75f * dim_sky_brightness).r);
+}
+
+TEST(AmbientOcclusion, InAColoredCorner_BouncedLightHasTheSameColor)
+{
+	const l3d::Material red{ .base_color = { 1.0f, 0.1f, 0.1f }, .roughness = 1.0f };
+	const auto render_in_corner = [&](float occlusion_distance)
+	{
+		return RenderCorner(occlusion_distance, [](OcclusionTest& test) { SetSkyBrightness(test, dim_sky_brightness); }, red).Middle();
+	};
+
+	const Pixel in_corner = render_in_corner(4.0f);
+	const Pixel without_occlusion = render_in_corner(0.0f);
+
+	const float red_share = static_cast<float>(in_corner.r) / without_occlusion.r;
+	const float green_share = static_cast<float>(in_corner.g) / without_occlusion.g;
+	EXPECT_GT(red_share, green_share + 0.1f);
+}
+
+/* The box is as close to what the camera looks at in both images, but only in the way of the reflection in one of them */
+TEST(AmbientOcclusion, InAReflection_OnlyDarkensWhatIsHidden)
+{
+	const auto render_box = [](float occlusion_distance, const lma::vec3& position, float roughness)
+	{
+		const l3d::Material metal{ .base_color = white * 0.1f, .metallic = 1.0f, .roughness = roughness };
+		OcclusionTest test(occlusion_distance);
+		test.AddSquareAt({ .position = { 0.0f, -1.0f, 0.0f }, .rotation = lma::quat::RotationX(-quarter_turn), .scale = white * 10.0f }, metal);
+		constexpr float half_size = 0.3f;
+		const lma::vec3 middle = lma::vec3{ 0.0f, -1.0f, 0.0f } + position;
+		test.AddSquareAt({ .position = middle + lma::vec3{ 0.0f, 0.0f, half_size }, .scale = white * half_size });
+		test.AddSquareAt({ .position = middle + lma::vec3{ half_size, 0.0f, 0.0f }, .rotation = lma::quat::RotationY(quarter_turn), .scale = white * half_size });
+		test.AddSquareAt({ .position = middle + lma::vec3{ 0.0f, half_size, 0.0f }, .rotation = lma::quat::RotationX(-quarter_turn), .scale = white * half_size });
+		test.camera.position = { 0.0f, 0.0f, 1.5f };
+		test.camera.LookAt({ 0.0f, -1.0f, 0.0f });
+		return test.Render().Middle();
+	};
+	const lma::vec3 behind{ 0.0f, 0.3f, -0.4f };
+	const lma::vec3 beside{ -0.4f, 0.3f, 0.0f };
+
+	for (const float roughness : { 0.0f, 0.2f })
+	{
+		SCOPED_TRACE(testing::Message() << "roughness " << roughness);
+		const Pixel open = render_box(0.0f, behind, roughness);
+
+		const Pixel hidden = render_box(1.0f, behind, roughness);
+		const Pixel visible = render_box(1.0f, beside, roughness);
+
+		EXPECT_LT(hidden.r, open.r - 60);
+		ExpectNear(visible, open, 8);
+	}
 }
 
 TEST(AmbientOcclusion, AlongACorner_IsSmooth)
@@ -175,7 +269,7 @@ TEST(AmbientOcclusion, WithAnOcclusionTexture_UsesTheDarkerOne)
 	{
 		OcclusionTest test(4.0f);
 		const l3d::TextureHandle texture = test.scene.AddTexture(CreateImage(1, 1, { { occlusion, 0, 0, 255 } }), l3d::TextureContent::Values);
-		AddWallAndFloor(test, corner, 10.0f, { .base_color = white, .roughness = 1.0f, .occlusion_texture = texture });
+		AddWallAndFloor(test, corner, 10.0f, { .base_color = dark.base_color, .roughness = 1.0f, .occlusion_texture = texture });
 		LookAtTheCorner(test);
 		return test.Render().Middle();
 	};

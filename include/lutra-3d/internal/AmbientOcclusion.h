@@ -23,8 +23,8 @@ namespace l3d
 		   last ones. */
 		void CreateRenderTargets(lgx::GraphicsContext& ctx, u32 width, u32 height);
 
-		/* Returns the index of a texture with the share of the light that is left, or gpu::no_texture if the sky does not need
-		   one. The lighting buffer has the camera. */
+		/* Returns the index of a texture with the shares of the light and of the reflections that are left, or gpu::no_texture
+		   if the sky does not need one. The lighting buffer has the camera. */
 		u32 Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky);
 
 	private:

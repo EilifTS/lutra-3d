@@ -95,7 +95,8 @@ namespace l3d::gpu
 		uint view_buffer;
 		uint lighting_buffer;
 
-		/* How much of the skylight reaches each pixel, or no_texture if all of it does */
+		/* How much of the skylight reaches each pixel, and then how much of what it reflects is the sky. It is no_texture if
+		   nothing hides the sky. */
 		uint occlusion_texture;
 	};
 

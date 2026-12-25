@@ -118,6 +118,10 @@ Corners, creases and places where things touch get less light from the sky, whic
 an `occlusion_distance` for how far apart things can be to shade each other like that, which is 0.5 by default. Zero turns
 it off, which saves time. It only knows what is in the image, and does not affect the sun and other lights.
 
+Reflections of the sky are hidden in the same way, by what is in the way of them. Neither gets all dark, since what hides
+the sky also reflects some light. It is taken to have the same color as the surface itself, so bright surfaces get less
+dark in corners than dark ones do.
+
 Point lights and spot lights are added to the scene, and can be changed or removed with their handle:
 
 ```cpp

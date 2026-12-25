@@ -9,7 +9,8 @@
 
 namespace l3d
 {
-	static constexpr lgx::TextureFormat occlusion_format = lgx::TextureFormat::R8Unorm;
+	/* Only two of the channels are used */
+	static constexpr lgx::TextureFormat occlusion_format = lgx::TextureFormat::RGBA8;
 
 	AmbientOcclusion::AmbientOcclusion(lgx::GraphicsContext& ctx)
 		: pipeline(ctx, {

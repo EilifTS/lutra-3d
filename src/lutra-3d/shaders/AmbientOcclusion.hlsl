@@ -13,6 +13,12 @@ static const uint slice_count = 3;
 static const uint step_count = 4;
 static const float half_pi = 0.5 * pi;
 
+// What is left of the other direction without the part that goes along the first one
+float3 GetDirectionAcross(float3 direction, float3 other_direction)
+{
+    return normalize(other_direction - dot(other_direction, direction) * direction);
+}
+
 // The light from between the direction to the camera and a horizon, as a share of what the whole slice gets
 float GetLightUpTo(float horizon, float normal_angle)
 {
@@ -32,11 +38,16 @@ struct SeenPoint
     float step_offset;
 };
 
+// The angles in it go from the direction to the camera towards the way that it goes along
 struct Slice
 {
     float3 along;
     float2 along_image;
     float3 across;
+    float normal_angle;
+
+    // How much of the normal is in the slice, which is zero if it points straight across
+    float normal_share;
 
     // Along the surface, and one unit further across the slice
     float3 across_on_surface;
@@ -83,7 +94,99 @@ float FindHorizon(LightingParameters lighting, float2 image_size, SeenPoint seen
     return min(horizon, 1.0);
 }
 
-float PS(FullscreenVertex input) : SV_Target0
+// Along the axes of the image, where x and y are one at its edges for everything that is one unit ahead
+struct ImageAxes
+{
+    float3 right;
+    float3 down;
+    float3 forward;
+};
+
+ImageAxes GetImageAxes(LightingParameters lighting)
+{
+    ImageAxes axes;
+    axes.right = lighting.ray_right / dot(lighting.ray_right, lighting.ray_right);
+    axes.down = lighting.ray_down / dot(lighting.ray_down, lighting.ray_down);
+    axes.forward = normalize(cross(lighting.ray_right, lighting.ray_down));
+    return axes;
+}
+
+Slice GetSlice(ImageAxes axes, float2 image_size, SeenPoint seen, float3 normal, float3 along)
+{
+    Slice slice;
+    slice.along = along;
+    const float2 image_position = float2(dot(seen.position, axes.right), dot(seen.position, axes.down)) / dot(seen.position, axes.forward);
+    const float2 along_screen = float2(dot(along, axes.right), dot(along, axes.down)) - dot(along, axes.forward) * image_position;
+    slice.along_image = normalize(along_screen * image_size);
+    slice.across = cross(along, seen.to_viewer);
+
+    const float3 normal_in_slice = normal - dot(normal, slice.across) * slice.across;
+    slice.normal_share = length(normal_in_slice);
+    slice.normal_angle = sign(dot(normal_in_slice, along)) * acos(saturate(dot(normal_in_slice, seen.to_viewer) / slice.normal_share));
+    slice.across_on_surface = (slice.across - dot(slice.across, normal) * normal) / (slice.normal_share * slice.normal_share);
+    return slice;
+}
+
+float GetLightVisibility(LightingParameters lighting, ImageAxes axes, float2 image_size, SeenPoint seen, float3 normal, float slice_offset)
+{
+    const float3 right = GetDirectionAcross(seen.to_viewer, lighting.ray_right);
+    const float3 up = cross(seen.to_viewer, right);
+    float light = 0.0;
+    float open_light = 0.0;
+    for (uint i = 0; i < slice_count; i++)
+    {
+        const float slice_angle = pi * (i + slice_offset) / slice_count;
+        const Slice slice = GetSlice(axes, image_size, seen, normal, cos(slice_angle) * right + sin(slice_angle) * up);
+        if (slice.normal_share == 0.0)
+        {
+            continue;
+        }
+
+        const float open_horizon = slice.normal_angle + half_pi;
+        const float opposite_open_horizon = slice.normal_angle - half_pi;
+        const float horizon = acos(FindHorizon(lighting, image_size, seen, slice, 1.0, cos(open_horizon)));
+        const float opposite_horizon = -acos(FindHorizon(lighting, image_size, seen, slice, -1.0, cos(opposite_open_horizon)));
+        light += slice.normal_share * (GetLightUpTo(horizon, slice.normal_angle) + GetLightUpTo(opposite_horizon, slice.normal_angle));
+        open_light += slice.normal_share * (GetLightUpTo(open_horizon, slice.normal_angle) + GetLightUpTo(opposite_open_horizon, slice.normal_angle));
+    }
+
+    // The slices alone do not add up to all of the light, so this compares them to the same ones without anything around
+    return open_light > 0.0 ? saturate(light / open_light) : 1.0;
+}
+
+// How much of a reflection is on the visible side of a horizon
+float GetShareBefore(float horizon, float reflection_angle, float reflection_width)
+{
+    return smoothstep(-reflection_width, reflection_width, horizon - reflection_angle);
+}
+
+// How much of what the surface reflects to the viewer is not hidden by what is around it. The slice through the main
+// direction of the reflection shows what is in the way of it.
+float GetReflectionVisibility(LightingParameters lighting, ImageAxes axes, float2 image_size, SeenPoint seen, Surface surface, float light_visibility)
+{
+    const float3 main_reflection = GetMainReflection(surface, seen.to_viewer);
+    const bool is_towards_viewer = dot(main_reflection, seen.to_viewer) > 0.9999;
+    const float3 along = GetDirectionAcross(seen.to_viewer, is_towards_viewer ? lighting.ray_right : main_reflection);
+    const Slice slice = GetSlice(axes, image_size, seen, surface.normal, along);
+    const float open_horizon = slice.normal_angle + half_pi;
+    const float horizon = acos(FindHorizon(lighting, image_size, seen, slice, 1.0, cos(open_horizon)));
+
+    // The width of a cone with most of the reflection, from "Practical Realtime Strategies for Accurate Indirect Occlusion".
+    // That of a mirror is more narrow than what the few steps can find.
+    const float smallest_roughness = 0.1;
+    const float roughness = max(surface.roughness, smallest_roughness);
+    const float cosine_of_width = pow(10.0, -roughness * roughness);
+    const float width = acos(cosine_of_width);
+    const float angle = acos(clamp(dot(main_reflection, seen.to_viewer), -1.0, 1.0));
+    const float visibility_along_slice = saturate(GetShareBefore(horizon, angle, width) / GetShareBefore(open_horizon, angle, width));
+
+    // A wide reflection also goes far to the sides of the slice, much like the light from everywhere
+    const float share_from_everywhere = 1.0 - cosine_of_width;
+    return lerp(visibility_along_slice, light_visibility, share_from_everywhere);
+}
+
+// The visibility of the light from everywhere is in the first channel, and that of the reflection in the second
+float4 PS(FullscreenVertex input) : SV_Target0
 {
     const LightingParameters lighting = lighting_buffers[constants.lighting_buffer][0];
     const int2 pixel = int2(input.position.xy);
@@ -98,16 +201,10 @@ float PS(FullscreenVertex input) : SV_Target0
     }
     seen.to_viewer = -normalize(seen.position);
 
-    // Along the axes of the image, where x and y are one at its edges
-    const float3 image_right = lighting.ray_right / dot(lighting.ray_right, lighting.ray_right);
-    const float3 image_down = lighting.ray_down / dot(lighting.ray_down, lighting.ray_down);
-    const float3 forward = normalize(cross(lighting.ray_right, lighting.ray_down));
-    const float distance_ahead = dot(seen.position, forward);
-    const float2 image_position = float2(dot(seen.position, image_right), dot(seen.position, image_down)) / distance_ahead;
-
     // Large steps are slow, since the pixels that they read are far from each other in memory
+    const ImageAxes axes = GetImageAxes(lighting);
     const float largest_reach_in_pixels = 0.25 * image_size.y;
-    const float pixels_per_unit = 0.5 * image_size.y * length(image_down) / distance_ahead;
+    const float pixels_per_unit = 0.5 * image_size.y * length(axes.down) / dot(seen.position, axes.forward);
     seen.reach_in_pixels = min(constants.distance * pixels_per_unit, largest_reach_in_pixels);
     seen.reach = seen.reach_in_pixels / pixels_per_unit;
     if (seen.reach_in_pixels < 1.0)
@@ -119,38 +216,8 @@ float PS(FullscreenVertex input) : SV_Target0
     const float slice_offset = ((((pixel.x + pixel.y) & 3) << 2) + (pixel.x & 3) + 0.5) / 16.0;
     seen.step_offset = (((pixel.y - pixel.x) & 3) + 0.5) / 4.0;
 
-    const float3 normal = LoadSurface(constants.textures, input.position).normal;
-    const float3 right = normalize(lighting.ray_right - dot(lighting.ray_right, seen.to_viewer) * seen.to_viewer);
-    const float3 up = cross(seen.to_viewer, right);
-    float light = 0.0;
-    float open_light = 0.0;
-    for (uint i = 0; i < slice_count; i++)
-    {
-        const float slice_angle = pi * (i + slice_offset) / slice_count;
-        Slice slice;
-        slice.along = cos(slice_angle) * right + sin(slice_angle) * up;
-        const float2 along_screen = float2(dot(slice.along, image_right), dot(slice.along, image_down)) - dot(slice.along, forward) * image_position;
-        slice.along_image = normalize(along_screen * image_size);
-        slice.across = cross(slice.along, seen.to_viewer);
-
-        const float3 normal_in_slice = normal - dot(normal, slice.across) * slice.across;
-        const float normal_share = length(normal_in_slice);
-        if (normal_share == 0.0)
-        {
-            continue;
-        }
-        slice.across_on_surface = (slice.across - dot(slice.across, normal) * normal) / (normal_share * normal_share);
-
-        // Angles go from the direction to the camera towards the slice
-        const float normal_angle = sign(dot(normal_in_slice, slice.along)) * acos(saturate(dot(normal_in_slice, seen.to_viewer) / normal_share));
-        const float open_horizon = normal_angle + half_pi;
-        const float opposite_open_horizon = normal_angle - half_pi;
-        const float horizon = acos(FindHorizon(lighting, image_size, seen, slice, 1.0, cos(open_horizon)));
-        const float opposite_horizon = -acos(FindHorizon(lighting, image_size, seen, slice, -1.0, cos(opposite_open_horizon)));
-        light += normal_share * (GetLightUpTo(horizon, normal_angle) + GetLightUpTo(opposite_horizon, normal_angle));
-        open_light += normal_share * (GetLightUpTo(open_horizon, normal_angle) + GetLightUpTo(opposite_open_horizon, normal_angle));
-    }
-
-    // The slices alone do not add up to all of the light, so this compares them to the same ones without anything around
-    return open_light > 0.0 ? saturate(light / open_light) : 1.0;
+    const Surface surface = LoadSurface(constants.textures, input.position);
+    const float light_visibility = GetLightVisibility(lighting, axes, image_size, seen, surface.normal, slice_offset);
+    const float reflection_visibility = GetReflectionVisibility(lighting, axes, image_size, seen, surface, light_visibility);
+    return float4(light_visibility, reflection_visibility, 0.0, 1.0);
 }
