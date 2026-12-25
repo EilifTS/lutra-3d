@@ -2,6 +2,7 @@
 #include "SceneRendering.h"
 #include "VectorComparison.h"
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -144,6 +145,39 @@ TEST(Renderer, Render_SunBehindTheSurface_DoesNotLightIt)
 	AddSquareWith(test.scene, {}, { .position = { 0.0f, 0.0f, -2.0f } });
 
 	EXPECT_EQ(test.Render().Middle(), black);
+}
+
+/* The reflection of the sun gets larger and less bright with the square of the roughness, which is the alpha of the GGX
+   distribution. That is 1 / (pi * alpha^2) at its middle, and (1 + alpha^2)^2 / 4 of that where the tangent of the angle to
+   the half vector is alpha. */
+TEST(Renderer, Render_RoughMetalInTheSun_HasAHighlightAsLargeAsGgx)
+{
+	const float pi = static_cast<float>(lma::pi);
+	const float brightness = 0.5f;
+	SceneTest test{};
+	const l3d::MaterialHandle metal = test.scene.AddMaterial({});
+	test.scene.AddInstance({ .mesh = AddSquare(test.scene), .material = metal, .transform = l3d::Transform{ .position = { 0.0f, 0.0f, -2.0f } }.ToMatrix() });
+	const auto render_with_sun_at = [&](float angle, float illuminance)
+	{
+		const l3d::Sun sun{ .direction = { -std::sin(angle), 0.0f, -std::cos(angle) }, .illuminance = white * illuminance, .shadow_distance = 0.0f };
+		test.scene.lighting = { .sun = sun, .sky = l3d::Sky::Uniform({}) };
+		return test.Render().Middle();
+	};
+
+	for (const float roughness : { 0.3f, 0.4f, 0.5f })
+	{
+		test.scene.SetMaterial(metal, { .metallic = 1.0f, .roughness = roughness });
+		const float alpha = roughness * roughness;
+		const float illuminance = 4.0f * pi * alpha * alpha * brightness;
+
+		const Pixel at_the_middle = render_with_sun_at(0.0f, illuminance);
+		const Pixel at_the_side = render_with_sun_at(2.0f * std::atan(alpha), illuminance);
+
+		SCOPED_TRACE(testing::Message() << "roughness " << roughness);
+		const float share_at_the_side = 0.25f * (1.0f + alpha * alpha) * (1.0f + alpha * alpha);
+		ExpectNear(at_the_middle, test.RenderSky(white * brightness), 1);
+		ExpectNear(at_the_side, test.RenderSky(white * (brightness * share_at_the_side)), 2);
+	}
 }
 
 TEST(Renderer, Render_MatteSurfaceInTheSun_ReflectsItDividedByPi)
