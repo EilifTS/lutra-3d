@@ -43,6 +43,9 @@ namespace l3d::gpu
 		/* Of the instance, whose vertices in this image are followed by those in the last one */
 		uint first_vertex;
 		uint vertex_count;
+
+		/* Whether it has a pose to move to. Without one, the vertices of the last image become those of this one. */
+		uint has_moved;
 		uint has_last_image;
 	};
 	static const uint skinning_group_size = 64;

@@ -270,7 +270,7 @@ namespace l3d
 
 		if (mesh.is_skinned)
 		{
-			vertex_ranges.Free(skinning.Instances().at(instance.index).first_vertex, u64(Skinning::vertices_per_mesh_vertex) * mesh.vertex_count);
+			vertex_ranges.Free(skinning.GetInstance(instance.index).first_vertex, u64(Skinning::vertices_per_mesh_vertex) * mesh.vertex_count);
 			skinning.RemoveInstance(instance.index);
 		}
 		instances.Remove(instance);
@@ -345,9 +345,7 @@ namespace l3d
 			FatalError("The pose has " + std::to_string(joint_matrices.size()) + " joints, but the mesh needs " + std::to_string(joint_count));
 		}
 
-		std::vector<gpu::Transform> joints(joint_count);
-		std::ranges::transform(joint_matrices.first(joint_count), joints.begin(), CreateGpuTransform);
-		skinning.SetPose(instance.index, std::move(joints));
+		std::ranges::transform(joint_matrices.first(joint_count), skinning.WritePose(instance.index).begin(), CreateGpuTransform);
 		are_boxes_outdated = true;
 	}
 
@@ -568,7 +566,7 @@ namespace l3d
 		else if (are_boxes_outdated)
 		{
 			size_t drawn_mesh = 0;
-			for (const auto& [instance_index, skinned_instance] : skinning.Instances())
+			for (const Skinning::Instance& skinned_instance : skinning.Instances())
 			{
 				drawn_meshes[drawn_mesh].box = skinned_instance.box;
 				drawn_mesh++;
@@ -586,12 +584,12 @@ namespace l3d
 		drawn_instances.reserve(instances.SlotCount());
 
 		/* A skinned instance has vertices of its own, so it is drawn like a mesh that nothing else uses */
-		for (const auto& [instance_index, skinned_instance] : skinning.Instances())
+		for (const Skinning::Instance& skinned_instance : skinning.Instances())
 		{
-			const StoredInstance& instance = *instances.Find(instance_index);
+			const StoredInstance& instance = *instances.Find(skinned_instance.instance_index);
 			const StoredMesh& mesh = meshes.Get(instance.mesh);
 			drawn_instances.push_back({
-				.instance_index = instance_index,
+				.instance_index = skinned_instance.instance_index,
 				.mesh_index = static_cast<u32>(drawn_meshes.size()),
 				.surface_type = get_surface_type(materials.Get(instance.material).material),
 			});

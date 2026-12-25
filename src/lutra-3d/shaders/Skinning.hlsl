@@ -41,6 +41,13 @@ void CS(uint3 id : SV_DispatchThreadID)
     }
 
     const RWStructuredBuffer<Vertex> vertices = writable_vertex_buffers[constants.vertex_buffer];
+    const uint index = constants.first_vertex + id.x;
+    if (!constants.has_moved)
+    {
+        vertices[index + constants.vertex_count] = vertices[index];
+        return;
+    }
+
     const Transform transform = BlendJoints(joint_weight_buffers[constants.joint_weight_buffer][constants.first_joint_weights + id.x]);
     const float3x3 rotation_and_scale = GetRotationAndScale(transform);
 
@@ -51,7 +58,6 @@ void CS(uint3 id : SV_DispatchThreadID)
     vertex.position[2] = position.z;
     vertex.octahedral_normal = TurnNormal(vertex.octahedral_normal, rotation_and_scale);
 
-    const uint index = constants.first_vertex + id.x;
     Vertex last_vertex = vertex;
     if (constants.has_last_image)
     {

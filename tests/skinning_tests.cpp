@@ -245,6 +245,114 @@ TEST(Skinning, InstancesOfTheSameMesh_HaveTheirOwnPoses)
 	EXPECT_TRUE(IsLit(image_after_removal.At(0.0f, -0.5f)));
 }
 
+TEST(Skinning, SetPose_AgainBeforeTheImage_UsesTheLast)
+{
+	SkinningTest test{};
+	SkinningTest expected{};
+	const l3d::MeshHandle mesh = AddStrip(test.scene);
+	const l3d::InstanceHandle left = test.AddInstance(mesh, { -1.5f, 0.0f, -4.0f });
+	const l3d::InstanceHandle right = test.AddInstance(mesh, { 1.5f, 0.0f, -4.0f });
+	const l3d::MeshHandle expected_mesh = AddStrip(expected.scene);
+	const l3d::InstanceHandle expected_left = expected.AddInstance(expected_mesh, { -1.5f, 0.0f, -4.0f });
+	const l3d::InstanceHandle expected_right = expected.AddInstance(expected_mesh, { 1.5f, 0.0f, -4.0f });
+	const std::vector<lma::mat4> up = { identity, Move({ 0.0f, 1.0f, 0.0f }) };
+	const std::vector<lma::mat4> down = { identity, Move({ 0.0f, -1.0f, 0.0f }) };
+
+	test.SetPose(left, down);
+	test.SetPose(right, down);
+	test.SetPose(left, up);
+	expected.SetPose(expected_left, up);
+	expected.SetPose(expected_right, down);
+
+	EXPECT_EQ(test.Render().pixels, expected.Render().pixels);
+}
+
+TEST(Skinning, SetPose_OfOneInstance_LeavesThePosesOfTheOthers)
+{
+	SkinningTest test{};
+	const l3d::MeshHandle mesh = AddStrip(test.scene);
+	const l3d::InstanceHandle still = test.AddInstance(mesh, { 0.0f, 0.0f, -4.0f });
+	const l3d::InstanceHandle moving = test.AddInstance(mesh, { 0.0f, 0.0f, -4.0f });
+	const lma::mat4 up = Move({ 0.0f, 2.0f, 0.0f });
+	test.SetPose(still, { up, up });
+	test.Render();
+
+	for (const float height : { -1.0f, -2.0f })
+	{
+		const lma::mat4 down = Move({ 0.0f, height, 0.0f });
+		test.SetPose(moving, { down, down });
+		test.Render();
+	}
+	const RenderedImage image = test.Render();
+
+	EXPECT_TRUE(IsLit(image.At(0.0f, 0.5f)));
+	EXPECT_FALSE(IsLit(image.Middle()));
+	EXPECT_TRUE(IsLit(image.At(0.0f, -0.5f)));
+}
+
+TEST(Skinning, StoppingWhileAnotherMoves_KeepsThePose)
+{
+	SkinningTest test{};
+	const l3d::MeshHandle mesh = AddStrip(test.scene);
+	const l3d::InstanceHandle stopping = test.AddInstance(mesh, { 0.0f, 0.0f, -4.0f });
+	const l3d::InstanceHandle moving = test.AddInstance(mesh, { 0.0f, 0.0f, -4.0f });
+	const lma::mat4 up = Move({ 0.0f, 2.0f, 0.0f });
+	const lma::mat4 down = Move({ 0.0f, -2.0f, 0.0f });
+	test.Render();
+	test.SetPose(stopping, { up, up });
+	test.Render();
+
+	test.SetPose(moving, { down, down });
+	const RenderedImage image = test.Render();
+
+	EXPECT_TRUE(IsLit(image.At(0.0f, 0.5f)));
+	EXPECT_FALSE(IsLit(image.Middle()));
+	EXPECT_TRUE(IsLit(image.At(0.0f, -0.5f)));
+}
+
+TEST(Skinning, PosesInTheSameImage_MoveTheirOwnBoxes)
+{
+	SkinningTest test{};
+	const l3d::MeshHandle mesh = AddStrip(test.scene);
+	const l3d::InstanceHandle leaving = test.AddInstance(mesh);
+	const l3d::InstanceHandle staying = test.AddInstance(mesh);
+	const lma::mat4 far_away = Move({ 100.0f, 0.0f, 0.0f });
+
+	test.SetPose(leaving, { far_away, far_away });
+	test.SetPose(staying, { identity, identity });
+
+	EXPECT_EQ(test.CountDrawnInstances(), 1u);
+}
+
+TEST(Skinning, RemoveInstance_LeavesThePosesOfTheOthers)
+{
+	/* From the top down, each at a height of its own */
+	SkinningTest test{};
+	const l3d::MeshHandle mesh = AddStrip(test.scene);
+	std::vector<l3d::InstanceHandle> strips{};
+	for (const float height : { 2.0f, 0.0f, -2.0f })
+	{
+		strips.push_back(test.AddInstance(mesh, { 0.0f, height, -4.0f }));
+	}
+	const lma::mat4 left = Move({ -1.5f, 0.0f, 0.0f });
+	const lma::mat4 right = Move({ 1.5f, 0.0f, 0.0f });
+	test.Render();
+
+	test.SetPose(strips[2], { left, left });
+	test.scene.RemoveInstance(strips[0]);
+	const RenderedImage image = test.Render();
+	test.SetPose(strips[2], { right, right });
+	const RenderedImage image_after_another_pose = test.Render();
+
+	EXPECT_FALSE(IsLit(image.At(0.0f, 0.5f)));
+	EXPECT_TRUE(IsLit(image.At(0.2f, 0.0f)));
+	EXPECT_TRUE(IsLit(image.At(-0.5f, -0.5f)));
+	EXPECT_FALSE(IsLit(image.At(0.5f, -0.5f)));
+	EXPECT_TRUE(IsLit(image_after_another_pose.At(0.2f, 0.0f)));
+	EXPECT_FALSE(IsLit(image_after_another_pose.At(-0.5f, -0.5f)));
+	EXPECT_TRUE(IsLit(image_after_another_pose.At(0.5f, -0.5f)));
+}
+
 TEST(Skinning, SetPoses_StartsEachPoseAtItsFirstJoint)
 {
 	SkinningTest test{};

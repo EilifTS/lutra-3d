@@ -81,26 +81,36 @@ namespace l3d
 
 	void Skinning::AddInstance(u32 instance_index, u32 mesh_index, u32 first_vertex)
 	{
+		if (instance_index >= positions.size())
+		{
+			positions.resize(size_t(instance_index) + 1);
+		}
+		positions[instance_index] = static_cast<u32>(instances.size());
+		instances.push_back({ .instance_index = instance_index, .mesh_index = mesh_index, .first_vertex = first_vertex });
+
 		const gpu::Transform identity{ .rows = { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } } };
-		instances[instance_index] = {
-			.mesh_index = mesh_index,
-			.first_vertex = first_vertex,
-			.joints = std::vector<gpu::Transform>(GetJointCount(mesh_index), identity),
-		};
+		std::ranges::fill(WritePose(instance_index), identity);
 	}
 
 	void Skinning::RemoveInstance(u32 instance_index)
 	{
-		instances.erase(instance_index);
+		const u32 position = positions[instance_index];
+		instances[position] = instances.back();
+		positions[instances[position].instance_index] = position;
+		instances.pop_back();
 	}
 
-	void Skinning::SetPose(u32 instance_index, std::vector<gpu::Transform> joints)
+	std::span<gpu::Transform> Skinning::WritePose(u32 instance_index)
 	{
-		Instance& instance = instances.at(instance_index);
-		assert(joints.size() == GetJointCount(instance.mesh_index));
-
-		instance.joints = std::move(joints);
-		instance.is_pose_outdated = true;
+		Instance& instance = instances[positions[instance_index]];
+		const u32 joint_count = GetJointCount(instance.mesh_index);
+		if (!instance.is_pose_pending)
+		{
+			instance.is_pose_pending = true;
+			instance.first_pending_joint = static_cast<u32>(pending_joints.size());
+			pending_joints.resize(pending_joints.size() + joint_count);
+		}
+		return std::span(pending_joints).subspan(instance.first_pending_joint, joint_count);
 	}
 
 	static gpu::Box transform_box(const gpu::Transform& transform, const gpu::Box& box)
@@ -127,57 +137,60 @@ namespace l3d
 		return box_around.ToBox();
 	}
 
+	static bool are_vertices_outdated(const Skinning::Instance& instance)
+	{
+		return instance.is_pose_pending || instance.is_previous_outdated;
+	}
+
 	void Skinning::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, lgx::Buffer& vertex_buffer)
 	{
 		UploadJointWeights(ctx, cmd_buf);
-
-		std::vector<gpu::Transform> joints{};
-		std::vector<gpu::SkinningConstants> dispatches{};
-		for (auto& [instance_index, instance] : instances)
+		if (std::ranges::none_of(instances, are_vertices_outdated))
 		{
-			if (!instance.is_pose_outdated && !instance.is_previous_outdated)
+			/* Those of instances that were removed before they were uploaded */
+			pending_joints.clear();
+			return;
+		}
+
+		UploadPendingJoints(ctx, cmd_buf);
+
+		/* No barriers between the dispatches, since each writes to the vertices of another instance */
+		cmd_buf.Barrier(vertex_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
+		cmd_buf.BindPipeline(pipeline);
+		for (Instance& instance : instances)
+		{
+			if (!are_vertices_outdated(instance))
 			{
 				continue;
 			}
 
 			const Mesh& mesh = meshes.at(instance.mesh_index);
-			dispatches.push_back({
-				.first_joint = static_cast<u32>(joints.size()),
+			const gpu::SkinningConstants constants{
+				.vertex_buffer = vertex_buffer.Index(),
+				.joint_weight_buffer = joint_weight_buffer.Current().Index(),
+				.joint_buffer = joint_buffer.Current().Index(),
+				.first_joint = instance.first_pending_joint,
 				.first_joint_weights = mesh.first_joint_weights,
 				.first_mesh_vertex = mesh.first_vertex,
 				.first_vertex = instance.first_vertex,
 				.vertex_count = mesh.vertex_count,
+				.has_moved = instance.is_pose_pending ? 1u : 0u,
 				.has_last_image = instance.was_uploaded ? 1u : 0u,
-			});
-			joints.insert(joints.end(), instance.joints.begin(), instance.joints.end());
+			};
+			cmd_buf.PushConstants(&constants, sizeof(constants));
+			cmd_buf.Dispatch((mesh.vertex_count + gpu::skinning_group_size - 1) / gpu::skinning_group_size, 1, 1);
 
-			instance.box = GetBoxAroundPose(mesh, instance.joints);
-			instance.is_previous_outdated = instance.is_pose_outdated && instance.was_uploaded;
-			instance.is_pose_outdated = false;
+			if (instance.is_pose_pending)
+			{
+				instance.box = GetBoxAroundPose(mesh, std::span(pending_joints).subspan(instance.first_pending_joint, mesh.joint_count));
+			}
+			instance.is_previous_outdated = instance.is_pose_pending && instance.was_uploaded;
+			instance.is_pose_pending = false;
 			instance.was_uploaded = true;
 		}
-		if (dispatches.empty())
-		{
-			return;
-		}
-
-		const u64 joints_size = joints.size() * sizeof(gpu::Transform);
-		joint_buffer.BeginWrites(ctx, cmd_buf, joints_size);
-		joint_buffer.Write(cmd_buf, joints.data(), joints_size, 0);
-		joint_buffer.EndWrites(cmd_buf);
-
-		/* No barriers between the dispatches, since each writes to the vertices of another instance */
-		cmd_buf.Barrier(vertex_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
-		cmd_buf.BindPipeline(pipeline);
-		for (gpu::SkinningConstants& constants : dispatches)
-		{
-			constants.vertex_buffer = vertex_buffer.Index();
-			constants.joint_weight_buffer = joint_weight_buffer.Current().Index();
-			constants.joint_buffer = joint_buffer.Current().Index();
-			cmd_buf.PushConstants(&constants, sizeof(constants));
-			cmd_buf.Dispatch((constants.vertex_count + gpu::skinning_group_size - 1) / gpu::skinning_group_size, 1, 1);
-		}
 		cmd_buf.Barrier(vertex_buffer, lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::ShaderRead);
+
+		pending_joints.clear();
 	}
 
 	void Skinning::UploadJointWeights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
@@ -198,6 +211,19 @@ namespace l3d
 			}
 		}
 		joint_weight_buffer.EndWrites(cmd_buf);
+	}
+
+	void Skinning::UploadPendingJoints(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		if (pending_joints.empty())
+		{
+			return;
+		}
+
+		const u64 joints_size = pending_joints.size() * sizeof(gpu::Transform);
+		joint_buffer.BeginWrites(ctx, cmd_buf, joints_size);
+		joint_buffer.Write(cmd_buf, pending_joints.data(), joints_size, 0);
+		joint_buffer.EndWrites(cmd_buf);
 	}
 
 	bool Skinning::HasOutgrownBuffer() const

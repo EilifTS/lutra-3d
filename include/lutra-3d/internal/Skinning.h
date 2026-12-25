@@ -39,25 +39,30 @@ namespace l3d
 		/* The number of joints that a pose of the mesh has */
 		u32 GetJointCount(u32 mesh_index) const { return meshes.at(mesh_index).joint_count; }
 
-		void SetPose(u32 instance_index, std::vector<gpu::Transform> joints);
+		/* Returns the joints of the pose, all of which have to be written before the next call */
+		std::span<gpu::Transform> WritePose(u32 instance_index);
 
 		struct Instance
 		{
+			u32 instance_index{};
 			u32 mesh_index{};
 			u32 first_vertex{};
-			std::vector<gpu::Transform> joints{};
 
 			/* Around the vertices in the pose of the last Upload */
 			gpu::Box box{};
 
-			/* Whether its vertices do not have the pose yet */
-			bool is_pose_outdated{ true };
+			/* Whether its vertices do not have the pose yet, which is then in the pending joints */
+			bool is_pose_pending{ false };
+			u32 first_pending_joint{};
 
 			/* Whether it moved the last time, so that the vertices of the last image are not those of this one */
 			bool is_previous_outdated{ false };
 			bool was_uploaded{ false };
 		};
-		const std::map<u32, Instance>& Instances() const { return instances; }
+		const Instance& GetInstance(u32 instance_index) const { return instances[positions[instance_index]]; }
+
+		/* In an order that only changes when one is added or removed */
+		std::span<const Instance> Instances() const { return instances; }
 
 		/* Moves the vertices of the instances whose pose changed. The vertex buffer is used for ShaderRead before and after. */
 		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, lgx::Buffer& vertex_buffer);
@@ -89,15 +94,23 @@ namespace l3d
 		static gpu::Box GetBoxAroundPose(const Mesh& mesh, std::span<const gpu::Transform> joints);
 
 		void UploadJointWeights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadPendingJoints(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
 		std::map<u32, Mesh> meshes{};
-		std::map<u32, Instance> instances{};
+		std::vector<Instance> instances{};
+
+		/* Where the instances are in the vector, by their index in the scene */
+		std::vector<u32> positions{};
+
+		/* The poses since the last Upload. The GPU keeps the vertices, so nothing needs them after that. */
+		std::vector<gpu::Transform> pending_joints{};
+
 		RangeAllocator joint_weight_ranges{};
 		bool are_joint_weights_pending{ false };
 
 		GrowingBuffer joint_weight_buffer;
 
-		/* Those of the instances that move in this image, after each other */
+		/* The pending joints of the last Upload */
 		GrowingBuffer joint_buffer;
 
 		lgx::ComputePipeline pipeline{};
