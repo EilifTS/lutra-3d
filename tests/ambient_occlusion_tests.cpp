@@ -179,37 +179,69 @@ TEST(AmbientOcclusion, InAColoredCorner_BouncedLightHasTheSameColor)
 	EXPECT_GT(red_share, green_share + 0.1f);
 }
 
-/* The box is as close to what the camera looks at in both images, but only in the way of the reflection in one of them */
-TEST(AmbientOcclusion, InAReflection_OnlyDarkensWhatIsHidden)
+namespace
 {
-	const auto render_box = [](float occlusion_distance, const lma::vec3& position, float roughness)
+	/* A box on a dark metal floor, seen from above at an angle. The position is relative to what the camera looks at. */
+	RenderedImage RenderBoxOnMetal(float occlusion_distance, const lma::vec3& position, float roughness)
 	{
 		const l3d::Material metal{ .base_color = white * 0.1f, .metallic = 1.0f, .roughness = roughness };
+		const lma::vec3 target{ 0.0f, -1.0f, 0.0f };
 		OcclusionTest test(occlusion_distance);
-		test.AddSquareAt({ .position = { 0.0f, -1.0f, 0.0f }, .rotation = lma::quat::RotationX(-quarter_turn), .scale = white * 10.0f }, metal);
+		test.AddSquareAt({ .position = target, .rotation = lma::quat::RotationX(-quarter_turn), .scale = white * 10.0f }, metal);
+
 		constexpr float half_size = 0.3f;
-		const lma::vec3 middle = lma::vec3{ 0.0f, -1.0f, 0.0f } + position;
+		const lma::vec3 middle = target + position;
 		test.AddSquareAt({ .position = middle + lma::vec3{ 0.0f, 0.0f, half_size }, .scale = white * half_size });
 		test.AddSquareAt({ .position = middle + lma::vec3{ half_size, 0.0f, 0.0f }, .rotation = lma::quat::RotationY(quarter_turn), .scale = white * half_size });
 		test.AddSquareAt({ .position = middle + lma::vec3{ 0.0f, half_size, 0.0f }, .rotation = lma::quat::RotationX(-quarter_turn), .scale = white * half_size });
-		test.camera.position = { 0.0f, 0.0f, 1.5f };
-		test.camera.LookAt({ 0.0f, -1.0f, 0.0f });
-		return test.Render().Middle();
-	};
-	const lma::vec3 behind{ 0.0f, 0.3f, -0.4f };
-	const lma::vec3 beside{ -0.4f, 0.3f, 0.0f };
 
-	for (const float roughness : { 0.0f, 0.2f })
+		test.camera.position = { 0.0f, 0.0f, 1.5f };
+		test.camera.LookAt(target);
+		return test.Render();
+	}
+
+	constexpr float box_height = 0.3f;
+}
+
+/* The box is as close to the middle of the image in both cases, but only in the way of the reflection in one of them */
+TEST(AmbientOcclusion, InAReflection_OnlyDarkensWhatIsHidden)
+{
+	/* A rough reflection is wider, so the box has to be further to the side to not be in it */
+	struct Case
+	{
+		float roughness{};
+		float distance{};
+	};
+	for (const auto& [roughness, distance] : { Case{ 0.0f, 0.4f }, Case{ 0.2f, 0.5f } })
 	{
 		SCOPED_TRACE(testing::Message() << "roughness " << roughness);
-		const Pixel open = render_box(0.0f, behind, roughness);
+		const lma::vec3 behind{ 0.0f, box_height, -distance };
+		const lma::vec3 beside{ -distance, box_height, 0.0f };
+		const Pixel open = RenderBoxOnMetal(0.0f, behind, roughness).Middle();
 
-		const Pixel hidden = render_box(1.0f, behind, roughness);
-		const Pixel visible = render_box(1.0f, beside, roughness);
+		const Pixel hidden = RenderBoxOnMetal(1.0f, behind, roughness).Middle();
+		const Pixel visible = RenderBoxOnMetal(1.0f, beside, roughness).Middle();
 
 		EXPECT_LT(hidden.r, open.r - 60);
 		ExpectNear(visible, open, 8);
 	}
+}
+
+/* A rough surface blurs its reflections in every direction, also to the sides of what is reflected */
+TEST(AmbientOcclusion, InARoughReflection_TheSidesAreSoft)
+{
+	const RenderedImage image = RenderBoxOnMetal(1.0f, { 0.0f, box_height, -0.4f }, 0.35f);
+
+	/* From the middle of the reflection to the right */
+	constexpr int middle = RenderedImage::size / 2;
+	const auto get_brightness = [&](int x) { return image.pixels[middle * RenderedImage::size + x].r; };
+	int largest_step = 0;
+	for (int x = middle; x < RenderedImage::size - 1; x++)
+	{
+		largest_step = std::max(largest_step, std::abs(get_brightness(x + 1) - get_brightness(x)));
+	}
+	EXPECT_GT(get_brightness(middle + 13), get_brightness(middle) + 40);
+	EXPECT_LE(largest_step, 11);
 }
 
 TEST(AmbientOcclusion, AlongACorner_IsSmooth)

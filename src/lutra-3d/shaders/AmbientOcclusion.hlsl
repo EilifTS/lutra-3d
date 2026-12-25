@@ -127,7 +127,7 @@ Slice GetSlice(ImageAxes axes, float2 image_size, SeenPoint seen, float3 normal,
     return slice;
 }
 
-float GetLightVisibility(LightingParameters lighting, ImageAxes axes, float2 image_size, SeenPoint seen, float3 normal, float slice_offset)
+float GetLightVisibility(LightingParameters lighting, ImageAxes axes, float2 image_size, SeenPoint seen, float3 normal, float direction_pattern)
 {
     const float3 right = GetDirectionAcross(seen.to_viewer, lighting.ray_right);
     const float3 up = cross(seen.to_viewer, right);
@@ -135,7 +135,7 @@ float GetLightVisibility(LightingParameters lighting, ImageAxes axes, float2 ima
     float open_light = 0.0;
     for (uint i = 0; i < slice_count; i++)
     {
-        const float slice_angle = pi * (i + slice_offset) / slice_count;
+        const float slice_angle = pi * (i + direction_pattern) / slice_count;
         const Slice slice = GetSlice(axes, image_size, seen, normal, cos(slice_angle) * right + sin(slice_angle) * up);
         if (slice.normal_share == 0.0)
         {
@@ -154,30 +154,51 @@ float GetLightVisibility(LightingParameters lighting, ImageAxes axes, float2 ima
     return open_light > 0.0 ? saturate(light / open_light) : 1.0;
 }
 
+// The cosine of the angle from the middle to the side of a cone with most of the reflection. This is from "Practical Realtime
+// Strategies for Accurate Indirect Occlusion" too.
+float GetCosineOfReflectionWidth(float roughness)
+{
+    return pow(10.0, -roughness * roughness);
+}
+
 // How much of a reflection is on the visible side of a horizon
 float GetShareBefore(float horizon, float reflection_angle, float reflection_width)
 {
     return smoothstep(-reflection_width, reflection_width, horizon - reflection_angle);
 }
 
-// How much of what the surface reflects to the viewer is not hidden by what is around it. The slice through the main
-// direction of the reflection shows what is in the way of it.
-float GetReflectionVisibility(LightingParameters lighting, ImageAxes axes, float2 image_size, SeenPoint seen, Surface surface, float light_visibility)
+// How far to the side of the main direction to look, for a pattern between zero and one. This is the inverse of
+// GetShareBefore, so that a horizon at the side of the reflection hides as much as one across it.
+float GetSidewaysAngle(float pattern, float reflection_width)
+{
+    return -2.0 * sin(asin(1.0 - 2.0 * pattern) / 3.0) * reflection_width;
+}
+
+// The way that a slice has to go to contain a direction. Every slice contains the one to the viewer.
+float3 GetWayTowards(float3 direction, float3 to_viewer, float3 way_if_towards_viewer)
+{
+    const bool is_towards_viewer = dot(direction, to_viewer) > 0.9999;
+    return GetDirectionAcross(to_viewer, is_towards_viewer ? way_if_towards_viewer : direction);
+}
+
+// How much of what the surface reflects to the viewer is not hidden by what is around it. A slice through the reflection
+// shows what is in the way of it.
+float GetReflectionVisibility(LightingParameters lighting, ImageAxes axes, float2 image_size, SeenPoint seen, Surface surface, float light_visibility, float pattern)
 {
     const float3 main_reflection = GetMainReflection(surface, seen.to_viewer);
-    const bool is_towards_viewer = dot(main_reflection, seen.to_viewer) > 0.9999;
-    const float3 along = GetDirectionAcross(seen.to_viewer, is_towards_viewer ? lighting.ray_right : main_reflection);
-    const Slice slice = GetSlice(axes, image_size, seen, surface.normal, along);
+    const float3 sideways = cross(GetWayTowards(main_reflection, seen.to_viewer, lighting.ray_right), seen.to_viewer);
+    const float sideways_angle = GetSidewaysAngle(pattern, acos(GetCosineOfReflectionWidth(surface.roughness)));
+    const float3 reflection = cos(sideways_angle) * main_reflection + sin(sideways_angle) * sideways;
+
+    const Slice slice = GetSlice(axes, image_size, seen, surface.normal, GetWayTowards(reflection, seen.to_viewer, lighting.ray_right));
     const float open_horizon = slice.normal_angle + half_pi;
     const float horizon = acos(FindHorizon(lighting, image_size, seen, slice, 1.0, cos(open_horizon)));
 
-    // The width of a cone with most of the reflection, from "Practical Realtime Strategies for Accurate Indirect Occlusion".
-    // That of a mirror is more narrow than what the few steps can find.
+    // The reflection of a mirror is more narrow than what the few steps along the slice can find
     const float smallest_roughness = 0.1;
-    const float roughness = max(surface.roughness, smallest_roughness);
-    const float cosine_of_width = pow(10.0, -roughness * roughness);
+    const float cosine_of_width = GetCosineOfReflectionWidth(max(surface.roughness, smallest_roughness));
     const float width = acos(cosine_of_width);
-    const float angle = acos(clamp(dot(main_reflection, seen.to_viewer), -1.0, 1.0));
+    const float angle = acos(clamp(dot(reflection, seen.to_viewer), -1.0, 1.0));
     const float visibility_along_slice = saturate(GetShareBefore(horizon, angle, width) / GetShareBefore(open_horizon, angle, width));
 
     // A wide reflection also goes far to the sides of the slice, much like the light from everywhere
@@ -214,11 +235,11 @@ float4 PS(FullscreenVertex input) : SV_Target0
 
     // Every pixel out of four by four looks in other directions, which AmbientOcclusionBlur.hlsl averages. With
     // temporal antialiasing it also looks in other directions in every image, which helps where that has few pixels to average.
-    const float slice_offset = frac(((((pixel.x + pixel.y) & 3) << 2) + (pixel.x & 3) + 0.5) / 16.0 + constants.direction_shift);
+    const float direction_pattern = frac(((((pixel.x + pixel.y) & 3) << 2) + (pixel.x & 3) + 0.5) / 16.0 + constants.direction_shift);
     seen.step_offset = frac((((pixel.y - pixel.x) & 3) + 0.5) / 4.0 + constants.step_shift);
 
     const Surface surface = LoadSurface(constants.textures, input.position);
-    const float light_visibility = GetLightVisibility(lighting, axes, image_size, seen, surface.normal, slice_offset);
-    const float reflection_visibility = GetReflectionVisibility(lighting, axes, image_size, seen, surface, light_visibility);
+    const float light_visibility = GetLightVisibility(lighting, axes, image_size, seen, surface.normal, direction_pattern);
+    const float reflection_visibility = GetReflectionVisibility(lighting, axes, image_size, seen, surface, light_visibility, direction_pattern);
     return float4(light_visibility, reflection_visibility, 0.0, 1.0);
 }
