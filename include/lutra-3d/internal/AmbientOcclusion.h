@@ -1,0 +1,36 @@
+#pragma once
+#include <lutra-3d/Lighting.h>
+#include <lutra-gfx/CommandBuffer.h>
+#include <lutra-gfx/GraphicsContext.h>
+#include <lutra-gfx/GraphicsPipeline.h>
+#include <lutra-gfx/RenderTarget.h>
+#include <lutra-math/Types.h>
+
+namespace l3d::gpu
+{
+	struct GeometryTextures;
+}
+
+namespace l3d
+{
+	/* Finds how much of the light from the sky is hidden by what is near each pixel */
+	class AmbientOcclusion
+	{
+	public:
+		explicit AmbientOcclusion(lgx::GraphicsContext& ctx);
+
+		/* Has to be called before the first Render, and again for images of another size. The GPU has to be done with the
+		   last ones. */
+		void CreateRenderTargets(lgx::GraphicsContext& ctx, u32 width, u32 height);
+
+		/* Returns the index of a texture with the share of the light that is left, or gpu::no_texture if the sky does not need
+		   one. The lighting buffer has the camera. */
+		u32 Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky);
+
+	private:
+		lgx::GraphicsPipeline pipeline{};
+		lgx::GraphicsPipeline blur_pipeline{};
+		lgx::RenderTarget noisy_occlusion{};
+		lgx::RenderTarget occlusion{};
+	};
+}

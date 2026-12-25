@@ -25,6 +25,16 @@ float3 ReflectSky(LightingParameters lighting, Surface surface, float3 to_viewer
     return ReflectSurroundings(surface, to_viewer, reflected_light, diffuse_light);
 }
 
+// Textures and what is around a pixel often show the same creases, which would be too dark with both of them
+float GetSkyVisibility(Surface surface, float4 pixel_position)
+{
+    if (constants.occlusion_texture == no_texture)
+    {
+        return surface.occlusion;
+    }
+    return min(surface.occlusion, lgx::textures_2d[constants.occlusion_texture].Load(int3(pixel_position.xy, 0)).r);
+}
+
 // Added to what is already in the target, which is the light that the surfaces give off, if the alpha is 0. Otherwise it
 // replaces that.
 float4 PS(FullscreenVertex input) : SV_Target0
@@ -43,5 +53,5 @@ float4 PS(FullscreenVertex input) : SV_Target0
     const float3 to_viewer = -normalize(ray);
     const float3 sunlight = ReflectSun(lighting, surface, relative_position, to_viewer);
     const float3 skylight = ReflectSky(lighting, surface, to_viewer);
-    return float4(sunlight + surface.occlusion * skylight, 0.0);
+    return float4(sunlight + GetSkyVisibility(surface, input.position) * skylight, 0.0);
 }

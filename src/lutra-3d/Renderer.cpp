@@ -70,6 +70,7 @@ namespace l3d
 		, view_buffer(ctx, gpu::view_count * sizeof(gpu::View), lgx::BufferType::StorageBuffer)
 		, lighting_buffer(ctx, sizeof(gpu::LightingParameters), lgx::BufferType::StorageBuffer)
 		, shadow_maps(ctx)
+		, ambient_occlusion(ctx)
 		, temporal_antialiasing(ctx, light_format)
 	{
 		for (const bool is_cutout : { false, true })
@@ -136,6 +137,7 @@ namespace l3d
 		depth = lgx::DepthStencilBuffer(ctx, width, height, lgx::DepthStencilFormat::D32);
 		motion = lgx::RenderTarget(ctx, width, height, motion_format);
 		light = lgx::RenderTarget(ctx, width, height, light_format);
+		ambient_occlusion.CreateRenderTargets(ctx, width, height);
 		CreateHistory(ctx, width, height);
 	}
 
@@ -159,7 +161,7 @@ namespace l3d
 
 		PickVisibleInstances(cmd_buf, scene, gpu::camera_view);
 		RenderGeometry(cmd_buf, scene);
-		RenderSunAndSky(cmd_buf);
+		RenderSunAndSky(cmd_buf, scene.lighting.sky);
 		RenderLocalLights(cmd_buf, scene);
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 
@@ -310,12 +312,14 @@ namespace l3d
 		};
 	}
 
-	void Renderer::RenderSunAndSky(lgx::CommandBuffer& cmd_buf)
+	void Renderer::RenderSunAndSky(lgx::CommandBuffer& cmd_buf, const Sky& sky)
 	{
+		const gpu::GeometryTextures textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth);
 		const gpu::LightingConstants constants{
-			.textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth),
+			.textures = textures,
 			.view_buffer = view_buffer.Index(),
 			.lighting_buffer = lighting_buffer.Index(),
+			.occlusion_texture = ambient_occlusion.Render(cmd_buf, textures, lighting_buffer.Index(), sky),
 		};
 
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);

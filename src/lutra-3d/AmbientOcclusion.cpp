@@ -1,0 +1,73 @@
+#include <lutra-3d/internal/AmbientOcclusion.h>
+
+#include "FullscreenTriangle.h"
+#include "shaders/AmbientOcclusion.ps.h"
+#include "shaders/AmbientOcclusion.vs.h"
+#include "shaders/AmbientOcclusionBlur.ps.h"
+#include "shaders/AmbientOcclusionBlur.vs.h"
+#include "shaders/PushConstants.h"
+
+namespace l3d
+{
+	static constexpr lgx::TextureFormat occlusion_format = lgx::TextureFormat::R8Unorm;
+
+	AmbientOcclusion::AmbientOcclusion(lgx::GraphicsContext& ctx)
+		: pipeline(ctx, {
+			.vs_code = AmbientOcclusion_vs,
+			.ps_code = AmbientOcclusion_ps,
+			.color_formats = { occlusion_format },
+			.push_constant_size = sizeof(gpu::AmbientOcclusionConstants),
+		})
+		, blur_pipeline(ctx, {
+			.vs_code = AmbientOcclusionBlur_vs,
+			.ps_code = AmbientOcclusionBlur_ps,
+			.color_formats = { occlusion_format },
+			.push_constant_size = sizeof(gpu::AmbientOcclusionBlurConstants),
+		})
+	{
+	}
+
+	void AmbientOcclusion::CreateRenderTargets(lgx::GraphicsContext& ctx, u32 width, u32 height)
+	{
+		noisy_occlusion = lgx::RenderTarget(ctx, width, height, occlusion_format);
+		occlusion = lgx::RenderTarget(ctx, width, height, occlusion_format);
+	}
+
+	static bool is_black(const lma::vec3& color)
+	{
+		return color.x() <= 0.0f && color.y() <= 0.0f && color.z() <= 0.0f;
+	}
+
+	template <typename Constants>
+	static void draw(lgx::CommandBuffer& cmd_buf, lgx::GraphicsPipeline& pipeline, const Constants& constants, lgx::RenderTarget& target)
+	{
+		cmd_buf.Barrier(target, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
+		DrawFullscreen(cmd_buf, pipeline, constants, target.DefaultView(), target.Width(), target.Height());
+		cmd_buf.Barrier(target, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
+	}
+
+	u32 AmbientOcclusion::Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky)
+	{
+		const bool is_dark = is_black(sky.zenith) && is_black(sky.horizon) && is_black(sky.ground);
+		if (is_dark || sky.occlusion_distance <= 0.0f)
+		{
+			return gpu::no_texture;
+		}
+
+		const gpu::AmbientOcclusionConstants constants{
+			.textures = textures,
+			.lighting_buffer = lighting_buffer,
+			.distance = sky.occlusion_distance,
+		};
+		draw(cmd_buf, pipeline, constants, noisy_occlusion);
+
+		const gpu::AmbientOcclusionBlurConstants blur_constants{
+			.textures = textures,
+			.lighting_buffer = lighting_buffer,
+			.occlusion_texture = noisy_occlusion.Index(),
+			.distance = sky.occlusion_distance,
+		};
+		draw(cmd_buf, blur_pipeline, blur_constants, occlusion);
+		return occlusion.Index();
+	}
+}

@@ -114,6 +114,10 @@ scene.lighting.sky = { .zenith = { 0.3f, 0.4f, 0.7f }, .horizon = { 0.6f, 0.7f, 
 Everything casts shadows up to `shadow_distance` from the camera. They are sharper the shorter it is, and zero turns them
 off, which saves time. `l3d::Sky::Uniform` makes a sky with a single color.
 
+Corners, creases and places where things touch get less light from the sky, which is called ambient occlusion. The sky has
+an `occlusion_distance` for how far apart things can be to shade each other like that, which is 0.5 by default. Zero turns
+it off, which saves time. It only knows what is in the image, and does not affect the sun and other lights.
+
 Point lights and spot lights are added to the scene, and can be changed or removed with their handle:
 
 ```cpp

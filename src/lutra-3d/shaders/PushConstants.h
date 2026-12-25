@@ -72,11 +72,31 @@ namespace l3d::gpu
 		uint depth;
 	};
 
+	struct AmbientOcclusionConstants
+	{
+		GeometryTextures textures;
+		uint lighting_buffer;
+
+		/* How far apart things can be to hide the sky from each other */
+		float distance;
+	};
+
+	struct AmbientOcclusionBlurConstants
+	{
+		GeometryTextures textures;
+		uint lighting_buffer;
+		uint occlusion_texture;
+		float distance;
+	};
+
 	struct LightingConstants
 	{
 		GeometryTextures textures;
 		uint view_buffer;
 		uint lighting_buffer;
+
+		/* How much of the skylight reaches each pixel, or no_texture if all of it does */
+		uint occlusion_texture;
 	};
 
 	struct LocalLightConstants
