@@ -319,7 +319,7 @@ namespace l3d
 			.textures = textures,
 			.view_buffer = view_buffer.Index(),
 			.lighting_buffer = lighting_buffer.Index(),
-			.occlusion_texture = ambient_occlusion.Render(cmd_buf, textures, lighting_buffer.Index(), sky),
+			.occlusion_texture = ambient_occlusion.Render(cmd_buf, textures, lighting_buffer.Index(), sky, temporal_antialiasing.GetJitter()),
 		};
 
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);

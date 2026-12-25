@@ -5,6 +5,7 @@
 #include <lutra-gfx/GraphicsPipeline.h>
 #include <lutra-gfx/RenderTarget.h>
 #include <lutra-math/Types.h>
+#include <lutra-math/Vector.h>
 
 namespace l3d::gpu
 {
@@ -24,8 +25,9 @@ namespace l3d
 		void CreateRenderTargets(lgx::GraphicsContext& ctx, u32 width, u32 height);
 
 		/* Returns the index of a texture with the shares of the light and of the reflections that are left, or gpu::no_texture
-		   if the sky does not need one. The lighting buffer has the camera. */
-		u32 Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky);
+		   if the sky does not need one. The lighting buffer has the camera. Images with different shifts, from -0.5
+		   to 0.5, look at different things around each pixel, so that their average is more exact. */
+		u32 Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky, const lma::vec2& pattern_shift);
 
 	private:
 		lgx::GraphicsPipeline pipeline{};

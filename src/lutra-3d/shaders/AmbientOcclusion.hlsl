@@ -212,9 +212,10 @@ float4 PS(FullscreenVertex input) : SV_Target0
         return 1.0;
     }
 
-    // Every pixel out of four by four looks in other directions, which AmbientOcclusionBlur.hlsl averages
-    const float slice_offset = ((((pixel.x + pixel.y) & 3) << 2) + (pixel.x & 3) + 0.5) / 16.0;
-    seen.step_offset = (((pixel.y - pixel.x) & 3) + 0.5) / 4.0;
+    // Every pixel out of four by four looks in other directions, which AmbientOcclusionBlur.hlsl averages. With
+    // temporal antialiasing it also looks in other directions in every image, which helps where that has few pixels to average.
+    const float slice_offset = frac(((((pixel.x + pixel.y) & 3) << 2) + (pixel.x & 3) + 0.5) / 16.0 + constants.direction_shift);
+    seen.step_offset = frac((((pixel.y - pixel.x) & 3) + 0.5) / 4.0 + constants.step_shift);
 
     const Surface surface = LoadSurface(constants.textures, input.position);
     const float light_visibility = GetLightVisibility(lighting, axes, image_size, seen, surface.normal, slice_offset);

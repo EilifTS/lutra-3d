@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include "SceneRendering.h"
+#include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <vector>
 
@@ -320,4 +322,94 @@ TEST(AmbientOcclusion, AfterResize_LooksTheSame)
 		});
 
 	EXPECT_EQ(image.pixels, RenderCorner(1.0f).pixels);
+}
+
+/* Every pixel looks at other things around it, which gives neighbors with nothing in common different results */
+TEST(AmbientOcclusion, WithTemporalAntialiasing_TinyDetailsAreEven)
+{
+	/* Squares as large as a pixel, at depths that repeat after a few of them. Those with the same one should look the same. */
+	constexpr int repeat = 5;
+	constexpr int largest_offset = 20;
+	OcclusionTest test(1.5f);
+	const l3d::MeshHandle square = AddSquare(test.scene);
+	const l3d::MaterialHandle material = test.scene.AddMaterial(dark);
+	for (int y = -largest_offset; y <= largest_offset; y++)
+	{
+		for (int x = -largest_offset; x <= largest_offset; x++)
+		{
+			const int place_in_repeat = (y + largest_offset) % repeat * repeat + (x + largest_offset) % repeat;
+			const int layer = 7 * place_in_repeat % (repeat * repeat);
+			const float distance = 4.0f + 0.12f * static_cast<float>(layer);
+			const float pixel_size = 2.0f * distance / RenderedImage::size;
+			const l3d::Transform transform{ .position = { static_cast<float>(x) * pixel_size, static_cast<float>(y) * pixel_size, -distance }, .scale = white * (0.5f * pixel_size) };
+			test.scene.AddInstance({ .mesh = square, .material = material, .transform = transform.ToMatrix() });
+		}
+	}
+	const auto get_unevenness = [](const RenderedImage& image)
+	{
+		constexpr int middle = RenderedImage::size / 2;
+		int sum = 0;
+		for (int y = middle - 12; y <= middle + 12; y++)
+		{
+			for (int x = middle - 12; x <= middle + 12 - repeat; x++)
+			{
+				const Pixel pixel = image.pixels[y * RenderedImage::size + x];
+				const Pixel same_depth = image.pixels[y * RenderedImage::size + x + repeat];
+				sum += std::abs(pixel.r - same_depth.r);
+			}
+		}
+		return sum;
+	};
+	test.renderer.SetAntialiasing(test.ctx, l3d::Antialiasing::Temporal);
+
+	const int first_unevenness = get_unevenness(test.Render());
+	for (int i = 0; i < 30; i++)
+	{
+		test.Render();
+	}
+	const int settled_unevenness = get_unevenness(test.Render());
+
+	EXPECT_LT(settled_unevenness, first_unevenness / 3);
+}
+
+TEST(AmbientOcclusion, WithTemporalAntialiasing_StillImageDoesNotFlicker)
+{
+	OcclusionTest test(1.0f);
+	AddWallAndFloor(test, corner, 10.0f);
+	LookAtTheCorner(test);
+	test.renderer.SetAntialiasing(test.ctx, l3d::Antialiasing::Temporal);
+	for (int i = 0; i < 30; i++)
+	{
+		test.Render();
+	}
+	RenderedImage last_image = test.Render();
+
+	/* The pixels right at the corner are on another side of it in some images, and those at the edge of the image have less
+	   around them to average */
+	constexpr int largest_allowed_change = 8;
+	for (int i = 0; i < 16; i++)
+	{
+		const RenderedImage image = test.Render();
+
+		int largest_change = 0;
+		for (size_t pixel = 0; pixel < image.pixels.size(); pixel++)
+		{
+			largest_change = std::max(largest_change, std::abs(image.pixels[pixel].r - last_image.pixels[pixel].r));
+		}
+		EXPECT_LE(largest_change, largest_allowed_change);
+		last_image = image;
+	}
+}
+
+TEST(AmbientOcclusion, WithTemporalAntialiasing_FirstImageIsTheSameAsWithout)
+{
+	const auto use_antialiasing = [](OcclusionTest& test) { test.renderer.SetAntialiasing(test.ctx, l3d::Antialiasing::Temporal); };
+
+	const RenderedImage image = RenderCorner(1.0f, use_antialiasing);
+	const RenderedImage expected = RenderCorner(1.0f);
+
+	for (const float y : { -0.4f, -0.2f, 0.0f, 0.2f, 0.4f })
+	{
+		ExpectNear(image.At(0.1f, y), expected.At(0.1f, y), 1);
+	}
 }

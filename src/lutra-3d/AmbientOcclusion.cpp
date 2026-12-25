@@ -47,7 +47,7 @@ namespace l3d
 		cmd_buf.Barrier(target, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 	}
 
-	u32 AmbientOcclusion::Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky)
+	u32 AmbientOcclusion::Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky, const lma::vec2& pattern_shift)
 	{
 		const bool is_dark = is_black(sky.zenith) && is_black(sky.horizon) && is_black(sky.ground);
 		if (is_dark || sky.occlusion_distance <= 0.0f)
@@ -59,6 +59,8 @@ namespace l3d
 			.textures = textures,
 			.lighting_buffer = lighting_buffer,
 			.distance = sky.occlusion_distance,
+			.direction_shift = pattern_shift.x(),
+			.step_shift = pattern_shift.y(),
 		};
 		draw(cmd_buf, pipeline, constants, noisy_occlusion);
 

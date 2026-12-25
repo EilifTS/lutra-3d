@@ -79,6 +79,10 @@ namespace l3d::gpu
 
 		/* How far apart things can be to hide the sky from each other */
 		float distance;
+
+		/* From -0.5 to 0.5, to look in other directions and at other distances than in the last image */
+		float direction_shift;
+		float step_shift;
 	};
 
 	struct AmbientOcclusionBlurConstants
