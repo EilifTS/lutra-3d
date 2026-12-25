@@ -9,8 +9,8 @@
 [[vk::push_constant]]
 AmbientOcclusionConstants constants;
 
-static const uint slice_count = 3;
-static const uint step_count = 4;
+static const uint slice_count = 2;
+static const uint step_count = 6;
 static const float half_pi = 0.5 * pi;
 
 // What is left of the other direction without the part that goes along the first one
