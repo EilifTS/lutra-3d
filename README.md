@@ -49,6 +49,14 @@ scene.UploadChanges(graphics_context, cmd_buf);
 renderer.Render(cmd_buf, scene, camera, frame_manager.GetCurrentTetureView());
 ```
 
+Programs that keep what they move in arrays can hand over all of it at once, which `AddInstances`, `SetTransforms`,
+`SetPoses` and `SetLights` are for:
+
+```cpp
+const std::vector<l3d::InstanceHandle> trees = scene.AddInstances(instances);
+scene.SetTransforms(trees, transforms);
+```
+
 Edges are jagged unless antialiasing is turned on:
 
 ```cpp
@@ -86,6 +94,15 @@ scene.SetPose(instance, joint_matrices);
 
 The joint matrices take the vertices from where they are in the mesh to where they are in the pose, so an instance without a
 pose looks like the mesh. Every instance has a pose of its own, and needs memory on the GPU for its vertices.
+
+`SetPoses` takes the joint matrices of many instances in one array, and where those of each instance start. The parts of a
+character that move together can start at the same one:
+
+```cpp
+const std::array<l3d::InstanceHandle, 3> instances = { body, clothes, other_character };
+const std::array<u32, 3> first_joints = { 0, 0, joint_count };
+scene.SetPoses(instances, first_joints, joint_matrices);
+```
 
 The sun and the sky light the scene, and can be changed at any time:
 

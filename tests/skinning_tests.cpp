@@ -245,6 +245,29 @@ TEST(Skinning, InstancesOfTheSameMesh_HaveTheirOwnPoses)
 	EXPECT_TRUE(IsLit(image_after_removal.At(0.0f, -0.5f)));
 }
 
+TEST(Skinning, SetPoses_StartsEachPoseAtItsFirstJoint)
+{
+	SkinningTest test{};
+	SkinningTest expected{};
+	std::vector<l3d::InstanceHandle> strips{};
+	std::vector<l3d::InstanceHandle> expected_strips{};
+	for (const float height : { -2.0f, 0.0f, 2.0f })
+	{
+		strips.push_back(test.AddInstance(AddStrip(test.scene), { 0.0f, height, -4.0f }));
+		expected_strips.push_back(expected.AddInstance(AddStrip(expected.scene), { 0.0f, height, -4.0f }));
+	}
+	const std::vector<lma::mat4> right_pose = { Move({ 0.5f, 0.0f, 0.0f }), Move({ 1.0f, 0.5f, 0.0f }) };
+	const std::vector<lma::mat4> left_pose = { Move({ -1.0f, 0.0f, 0.0f }), Move({ -0.5f, -0.5f, 0.0f }) };
+	const std::vector<lma::mat4> joint_matrices = { right_pose[0], right_pose[1], left_pose[0], left_pose[1] };
+
+	test.scene.SetPoses(strips, std::vector<u32>{ 2, 0, 2 }, joint_matrices);
+	expected.SetPose(expected_strips[0], left_pose);
+	expected.SetPose(expected_strips[1], right_pose);
+	expected.SetPose(expected_strips[2], left_pose);
+
+	EXPECT_EQ(test.Render().pixels, expected.Render().pixels);
+}
+
 TEST(Skinning, AddedInThePlaceOfARemovedInstance_DoesNotHaveItsPose)
 {
 	SkinningTest test{};
@@ -471,4 +494,15 @@ TEST(SkinningDeathTest, SetPose_WithTooFewJoints_StopsTheProgram)
 	const l3d::InstanceHandle strip = test.AddInstance(AddStrip(test.scene));
 
 	EXPECT_DEATH(test.SetPose(strip, { identity }), "has 1 joints, but the mesh needs 2");
+}
+
+TEST(SkinningDeathTest, SetPoses_BeyondTheJointMatrices_StopsTheProgram)
+{
+	SkinningTest test{};
+	const std::vector<l3d::InstanceHandle> strips = { test.AddInstance(AddStrip(test.scene)) };
+	const std::vector<lma::mat4> joint_matrices = { identity, identity };
+
+	EXPECT_DEATH(test.scene.SetPoses(strips, std::vector<u32>{ 1 }, joint_matrices), "has 1 joints, but the mesh needs 2");
+	EXPECT_DEATH(test.scene.SetPoses(strips, std::vector<u32>{ 3 }, joint_matrices), "has 0 joints, but the mesh needs 2");
+	EXPECT_DEATH(test.scene.SetPoses(strips, std::vector<u32>{}, joint_matrices), "There are 0 first joints for 1 instances");
 }

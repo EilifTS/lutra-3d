@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "SceneRendering.h"
+#include <vector>
 
 namespace
 {
@@ -50,6 +51,52 @@ TEST(Scene, SetTransform_OfEveryOtherInstance_LeavesThoseBetweenThem)
 	EXPECT_NE(image.Middle(), black);
 	EXPECT_EQ(image.At(0.25f, 0.0f), black);
 	EXPECT_NE(image.At(0.5f, 0.0f), black);
+}
+
+TEST(Scene, SetTransforms_IsTheSameAsSettingEach)
+{
+	SceneTest test{};
+	SceneTest expected{};
+	for (SceneTest* const scene_test : { &test, &expected })
+	{
+		scene_test->scene.lighting = only_sun;
+	}
+	const std::vector<lma::mat4> transforms = { At({ -2.0f, 0.0f, -4.0f }), At({ 2.0f, 1.0f, -4.0f }) };
+	const auto left = test.scene.AddInstance({ .mesh = AddSquare(test.scene), .material = test.scene.AddMaterial({}) });
+	const auto right = test.scene.AddInstance({ .mesh = AddSquare(test.scene), .material = test.scene.AddMaterial({ .base_color = { 1.0f, 0.0f, 0.0f } }) });
+	const auto expected_left = expected.scene.AddInstance({ .mesh = AddSquare(expected.scene), .material = expected.scene.AddMaterial({}) });
+	const auto expected_right = expected.scene.AddInstance({ .mesh = AddSquare(expected.scene), .material = expected.scene.AddMaterial({ .base_color = { 1.0f, 0.0f, 0.0f } }) });
+
+	test.scene.SetTransforms(std::vector{ left, right }, transforms);
+	expected.scene.SetTransform(expected_left, transforms[0]);
+	expected.scene.SetTransform(expected_right, transforms[1]);
+
+	const RenderedImage image = test.Render();
+	EXPECT_NE(image.At(-0.5f, 0.0f), black);
+	EXPECT_EQ(image.pixels, expected.Render().pixels);
+}
+
+TEST(Scene, AddInstances_GivesTheHandlesInTheSameOrder)
+{
+	SceneTest test{};
+	test.scene.lighting = only_sun;
+	const auto mesh = AddSquare(test.scene);
+	const auto material = test.scene.AddMaterial({});
+	const std::vector<l3d::Instance> instances = {
+		{ .mesh = mesh, .material = material, .transform = At({ -2.0f, 0.0f, -4.0f }) },
+		{ .mesh = mesh, .material = material, .transform = At({ 2.0f, 0.0f, -4.0f }) },
+	};
+
+	const std::vector<l3d::InstanceHandle> handles = test.scene.AddInstances(instances);
+	const RenderedImage image = test.Render();
+	ASSERT_EQ(handles.size(), 2u);
+	test.scene.RemoveInstance(handles[0]);
+	const RenderedImage image_after_removal = test.Render();
+
+	EXPECT_NE(image.At(-0.5f, 0.0f), black);
+	EXPECT_NE(image.At(0.5f, 0.0f), black);
+	EXPECT_EQ(image_after_removal.At(-0.5f, 0.0f), black);
+	EXPECT_NE(image_after_removal.At(0.5f, 0.0f), black);
 }
 
 TEST(Scene, SetMaterial_ChangesEveryInstanceWithIt)
@@ -190,6 +237,15 @@ TEST(SceneDeathTest, UsingARemovedHandle_StopsTheProgram)
 
 	EXPECT_DEATH(test.scene.SetTransform(instance, At({})), "The instance is not in the scene");
 	EXPECT_DEATH(test.scene.RemoveInstance(instance), "The instance is not in the scene");
+}
+
+TEST(SceneDeathTest, SetTransforms_WithTooFewTransforms_StopsTheProgram)
+{
+	SceneTest test{};
+	const l3d::Instance instance{ .mesh = AddSquare(test.scene), .material = test.scene.AddMaterial({}) };
+	const std::vector<l3d::InstanceHandle> handles = test.scene.AddInstances(std::vector{ instance, instance });
+
+	EXPECT_DEATH(test.scene.SetTransforms(handles, std::vector{ At({}) }), "There are 1 transforms for 2 instances");
 }
 
 TEST(SceneDeathTest, AddInstance_WithoutAMesh_StopsTheProgram)

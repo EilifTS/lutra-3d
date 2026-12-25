@@ -3,7 +3,9 @@
 #include "VectorComparison.h"
 #include <cmath>
 #include <ostream>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -337,6 +339,32 @@ TEST(Light, SetLight_ReplacesIt)
 	EXPECT_EQ(after.At(0.9f, 0.0f), black);
 }
 
+TEST(Light, SetLights_IsTheSameAsSettingEach)
+{
+	WallTest test{};
+	WallTest expected{};
+	const l3d::PointLight left{ .position = { -2.0f, 0.0f, -3.0f }, .intensity = { 2.0f, 0.0f, 0.0f } };
+	const l3d::PointLight right{ .position = { 2.0f, 0.0f, -3.0f }, .intensity = { 0.0f, 2.0f, 0.0f } };
+	const l3d::SpotLight up{ .position = { 0.0f, 2.0f, -3.0f }, .direction = into_the_view, .intensity = { 0.0f, 0.0f, 2.0f } };
+	const l3d::SpotLight down{ .position = { 0.0f, -2.0f, -3.0f }, .direction = into_the_view, .intensity = { 2.0f, 2.0f, 0.0f } };
+	std::vector<l3d::LightHandle> lights{};
+	for (int i = 0; i < 4; i++)
+	{
+		lights.push_back(test.scene.AddLight(l3d::PointLight{}));
+	}
+
+	test.scene.SetLights(std::span(lights).first(2), std::vector{ left, right });
+	test.scene.SetLights(std::span(lights).last(2), std::vector{ up, down });
+	expected.scene.AddLight(left);
+	expected.scene.AddLight(right);
+	expected.scene.AddLight(up);
+	expected.scene.AddLight(down);
+
+	const RenderedImage image = test.Render();
+	EXPECT_NE(image.At(-0.5f, 0.0f), black);
+	EXPECT_EQ(image.pixels, expected.Render().pixels);
+}
+
 TEST(Light, RemoveLight_LeavesTheOthers)
 {
 	WallTest test{};
@@ -380,4 +408,13 @@ TEST(Light, TooBrightToStore_IsWhite)
 
 	EXPECT_GT(sun_test.Render().Middle().r, 250);
 	EXPECT_GT(light_test.Render().Middle().r, 250);
+}
+
+TEST(LightDeathTest, SetLights_WithTooFewValues_StopsTheProgram)
+{
+	SceneTest test{};
+	const std::vector<l3d::LightHandle> lights = { test.scene.AddLight(l3d::PointLight{}), test.scene.AddLight(l3d::PointLight{}) };
+
+	EXPECT_DEATH(test.scene.SetLights(lights, std::vector{ l3d::PointLight{} }), "There are 1 values for 2 lights");
+	EXPECT_DEATH(test.scene.SetLights(lights, std::vector{ l3d::SpotLight{} }), "There are 1 values for 2 lights");
 }

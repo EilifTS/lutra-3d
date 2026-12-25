@@ -153,6 +153,17 @@ namespace l3d
 		return handle;
 	}
 
+	std::vector<InstanceHandle> Scene::AddInstances(std::span<const Instance> added_instances)
+	{
+		std::vector<InstanceHandle> handles{};
+		handles.reserve(added_instances.size());
+		for (const Instance& instance : added_instances)
+		{
+			handles.push_back(AddInstance(instance));
+		}
+		return handles;
+	}
+
 	gpu::LocalLight Scene::CreateGpuLight(const PointLight& light)
 	{
 		assert(light.range > 0.0f);
@@ -299,8 +310,26 @@ namespace l3d
 
 	void Scene::SetTransform(InstanceHandle instance, const lma::mat4& transform)
 	{
-		instances.Get(instance);
-		instance_transforms.Set(instance.index, CreateGpuTransform(transform));
+		SetTransforms({ &instance, 1 }, { &transform, 1 });
+	}
+
+	static void require_one_for_each(const char* values, size_t value_count, const char* things, size_t thing_count)
+	{
+		if (value_count != thing_count)
+		{
+			FatalError("There are " + std::to_string(value_count) + " " + values + " for " + std::to_string(thing_count) + " " + things);
+		}
+	}
+
+	void Scene::SetTransforms(std::span<const InstanceHandle> moved_instances, std::span<const lma::mat4> transforms)
+	{
+		require_one_for_each("transforms", transforms.size(), "instances", moved_instances.size());
+
+		for (size_t i = 0; i < moved_instances.size(); i++)
+		{
+			instances.Get(moved_instances[i]);
+			instance_transforms.Set(moved_instances[i].index, CreateGpuTransform(transforms[i]));
+		}
 	}
 
 	void Scene::SetPose(InstanceHandle instance, std::span<const lma::mat4> joint_matrices)
@@ -322,6 +351,17 @@ namespace l3d
 		are_boxes_outdated = true;
 	}
 
+	void Scene::SetPoses(std::span<const InstanceHandle> posed_instances, std::span<const u32> first_joints, std::span<const lma::mat4> joint_matrices)
+	{
+		require_one_for_each("first joints", first_joints.size(), "instances", posed_instances.size());
+
+		for (size_t i = 0; i < posed_instances.size(); i++)
+		{
+			const size_t first_joint = std::min<size_t>(first_joints[i], joint_matrices.size());
+			SetPose(posed_instances[i], joint_matrices.subspan(first_joint));
+		}
+	}
+
 	void Scene::SetLight(LightHandle light, const PointLight& value)
 	{
 		SetGpuLight(light, CreateGpuLight(value));
@@ -330,6 +370,26 @@ namespace l3d
 	void Scene::SetLight(LightHandle light, const SpotLight& value)
 	{
 		SetGpuLight(light, CreateGpuLight(value));
+	}
+
+	void Scene::SetLights(std::span<const LightHandle> changed, std::span<const PointLight> values)
+	{
+		require_one_for_each("values", values.size(), "lights", changed.size());
+
+		for (size_t i = 0; i < changed.size(); i++)
+		{
+			SetLight(changed[i], values[i]);
+		}
+	}
+
+	void Scene::SetLights(std::span<const LightHandle> changed, std::span<const SpotLight> values)
+	{
+		require_one_for_each("values", values.size(), "lights", changed.size());
+
+		for (size_t i = 0; i < changed.size(); i++)
+		{
+			SetLight(changed[i], values[i]);
+		}
 	}
 
 	void Scene::SetGpuLight(LightHandle light, const gpu::LocalLight& value)

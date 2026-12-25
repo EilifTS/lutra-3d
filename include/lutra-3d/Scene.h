@@ -56,6 +56,9 @@ namespace l3d
 		MaterialHandle AddMaterial(const Material& material);
 		InstanceHandle AddInstance(const Instance& instance);
 
+		/* The handles are in the order of the instances */
+		std::vector<InstanceHandle> AddInstances(std::span<const Instance> added_instances);
+
 		/* The time that a light takes depends on how much of the view its range covers */
 		LightHandle AddLight(const PointLight& light);
 		LightHandle AddLight(const SpotLight& light);
@@ -77,6 +80,9 @@ namespace l3d
 		void SetMaterial(MaterialHandle material, const Material& value);
 		void SetTransform(InstanceHandle instance, const lma::mat4& transform);
 
+		/* There has to be a transform for every handle */
+		void SetTransforms(std::span<const InstanceHandle> moved_instances, std::span<const lma::mat4> transforms);
+
 		/* Takes each vertex to where the joints that it follows do, blended by their weights. The matrices are in the space of
 		   the mesh, before the transform of the instance, and start from the vertices as they were added. For a skeleton that
 		   is where the joint is now, times the inverse of where it was in the mesh.
@@ -84,9 +90,17 @@ namespace l3d
 		   The mesh has to have joint weights. There have to be matrices for all of its joints, and can be more. */
 		void SetPose(InstanceHandle instance, std::span<const lma::mat4> joint_matrices);
 
+		/* The poses are all in the same joint matrices. That of each instance starts at its first joint, so instances that
+		   move together can share one. */
+		void SetPoses(std::span<const InstanceHandle> posed_instances, std::span<const u32> first_joints, std::span<const lma::mat4> joint_matrices);
+
 		/* A light can change from one kind to the other */
 		void SetLight(LightHandle light, const PointLight& value);
 		void SetLight(LightHandle light, const SpotLight& value);
+
+		/* There has to be a value for every handle */
+		void SetLights(std::span<const LightHandle> changed, std::span<const PointLight> values);
+		void SetLights(std::span<const LightHandle> changed, std::span<const SpotLight> values);
 
 		/* Records the upload of what changed since the last call. Call it once per frame, before rendering the scene, and
 		   not again before that command buffer has been submitted. */
