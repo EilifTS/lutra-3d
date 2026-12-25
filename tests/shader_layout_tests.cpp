@@ -167,7 +167,7 @@ TEST(ShaderLayouts, AllCompiledShaders_HaveNoGapsInTheirStructs)
 		struct_names.merge(layouts.StructNames());
 	}
 
-	for (const char* name : { "Vertex", "Material", "Instance", "Box", "Candidate", "LocalLight", "View", "LightingParameters", "type.PushConstant.CullingConstants" })
+	for (const char* name : { "VertexPosition", "VertexAttributes", "Material", "Instance", "Box", "Candidate", "LocalLight", "View", "LightingParameters", "type.PushConstant.CullingConstants" })
 	{
 		EXPECT_TRUE(struct_names.contains(name)) << name << " is not in any shader";
 	}

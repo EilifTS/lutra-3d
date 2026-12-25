@@ -33,18 +33,19 @@ namespace l3d::gpu
 
 	struct SkinningConstants
 	{
-		uint vertex_buffer;
+		uint position_buffer;
+		uint attribute_buffer;
 		uint joint_weight_buffer;
 		uint joint_buffer;
 		uint first_joint;
 		uint first_joint_weights;
 		uint first_mesh_vertex;
 
-		/* Of the instance, whose vertices in this image are followed by those in the last one */
+		/* Of the instance, whose positions in this image are followed by those in the last one */
 		uint first_vertex;
 		uint vertex_count;
 
-		/* Whether it has a pose to move to. Without one, the vertices of the last image become those of this one. */
+		/* Whether it has a pose to move to. Without one, the last positions become those of this image. */
 		uint has_moved;
 		uint has_last_image;
 	};
@@ -55,7 +56,8 @@ namespace l3d::gpu
 	{
 		uint view_buffer;
 		uint view_index;
-		uint vertex_buffer;
+		uint position_buffer;
+		uint attribute_buffer;
 		uint material_buffer;
 		uint instance_buffer;
 		uint previous_transform_buffer;

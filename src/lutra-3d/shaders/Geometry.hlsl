@@ -32,24 +32,25 @@ struct GBuffer
 Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
 {
     const View view = view_buffers[constants.view_buffer][constants.view_index];
-    const Vertex vertex = vertex_buffers[constants.vertex_buffer][vertex_id];
+    const VertexPosition position = position_buffers[constants.position_buffer][vertex_id];
+    const VertexAttributes attributes = attribute_buffers[constants.attribute_buffer][vertex_id];
     const uint instance_index = index_buffers[constants.visible_instance_buffer][instance_id];
     const Instance instance = instance_buffers[constants.instance_buffer][instance_index];
 
-    const float3 relative_position = GetRelativePosition(vertex, instance.transform, view);
+    const float3 relative_position = GetRelativePosition(position, instance.transform, view);
 
     const float3x3 normal_matrix = GetNormalMatrix(GetRotationAndScale(instance.transform));
 
     const View previous_view = view_buffers[constants.view_buffer][previous_camera_view];
     const Transform previous_transform = transform_buffers[constants.previous_transform_buffer][instance_index];
-    const Vertex previous_vertex = vertex_buffers[constants.vertex_buffer][vertex_id + instance.previous_vertex_offset];
-    const float3 previous_relative_position = GetRelativePosition(previous_vertex, previous_transform, previous_view);
+    const VertexPosition previous_position = position_buffers[constants.position_buffer][vertex_id + instance.previous_vertex_offset];
+    const float3 previous_relative_position = GetRelativePosition(previous_position, previous_transform, previous_view);
 
     Varyings output;
     output.position = mul(view.clip_from_relative, float4(relative_position, 1.0));
     output.relative_position = relative_position;
-    output.normal = normalize(mul(normal_matrix, DecodeOctahedral(UnpackSnorm16x2(vertex.octahedral_normal))));
-    output.texture_coordinates = vertex.texture_coordinates;
+    output.normal = normalize(mul(normal_matrix, DecodeOctahedral(UnpackSnorm16x2(attributes.octahedral_normal))));
+    output.texture_coordinates = GetTextureCoordinates(attributes);
     output.material_index = instance.material_index;
     output.clip_position = output.position.xyw;
     output.previous_clip_position = mul(previous_view.clip_from_relative, float4(previous_relative_position, 1.0)).xyw;

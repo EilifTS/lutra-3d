@@ -257,7 +257,8 @@ namespace l3d
 		const gpu::GeometryConstants constants{
 			.view_buffer = view_buffer.Index(),
 			.view_index = view_index,
-			.vertex_buffer = scene.vertex_buffer.Current().Index(),
+			.position_buffer = scene.position_buffer.Current().Index(),
+			.attribute_buffer = scene.attribute_buffer.Current().Index(),
 			.material_buffer = scene.material_buffer.Current().Index(),
 			.instance_buffer = scene.instance_transforms.Instances().Index(),
 			.previous_transform_buffer = scene.instance_transforms.PreviousTransforms().Index(),

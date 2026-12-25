@@ -13,7 +13,8 @@ struct DrawArguments
     uint first_instance;
 };
 
-LGX_STORAGE_BUFFERS StructuredBuffer<Vertex> vertex_buffers[];
+LGX_STORAGE_BUFFERS StructuredBuffer<VertexPosition> position_buffers[];
+LGX_STORAGE_BUFFERS StructuredBuffer<VertexAttributes> attribute_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<Material> material_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<Instance> instance_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<Transform> transform_buffers[];
@@ -30,9 +31,14 @@ float3 GetTranslation(Transform transform)
     return float3(transform.rows[0].w, transform.rows[1].w, transform.rows[2].w);
 }
 
-float3 GetPosition(Vertex vertex)
+float3 ToFloat3(VertexPosition position)
 {
-    return float3(vertex.position[0], vertex.position[1], vertex.position[2]);
+    return float3(position.coordinates[0], position.coordinates[1], position.coordinates[2]);
+}
+
+float2 GetTextureCoordinates(VertexAttributes attributes)
+{
+    return float2(attributes.texture_coordinates[0], attributes.texture_coordinates[1]);
 }
 
 // The cofactor matrix, which keeps normals perpendicular to a surface that is scaled more along one axis than another
@@ -45,9 +51,9 @@ float3x3 GetNormalMatrix(float3x3 rotation_and_scale)
 }
 
 // The two translations are subtracted from each other first, since both are large far away from the origin
-float3 GetRelativePosition(Vertex vertex, Transform transform, View view)
+float3 GetRelativePosition(VertexPosition position, Transform transform, View view)
 {
-    return mul(GetRotationAndScale(transform), GetPosition(vertex)) + (GetTranslation(transform) - view.camera_position);
+    return mul(GetRotationAndScale(transform), ToFloat3(position)) + (GetTranslation(transform) - view.camera_position);
 }
 
 #endif

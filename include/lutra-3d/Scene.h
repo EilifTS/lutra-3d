@@ -165,7 +165,8 @@ namespace l3d
 		struct MeshUpload
 		{
 			MeshHandle mesh{};
-			std::vector<gpu::Vertex> vertices{};
+			std::vector<gpu::VertexPosition> positions{};
+			std::vector<gpu::VertexAttributes> attributes{};
 			std::vector<u32> indices{};
 		};
 
@@ -198,7 +199,8 @@ namespace l3d
 		/* Kept until the GPU is done with them */
 		std::vector<lgx::Texture> removed_textures{};
 
-		GrowingBuffer vertex_buffer;
+		GrowingBuffer position_buffer;
+		GrowingBuffer attribute_buffer;
 		GrowingBuffer index_buffer;
 		GrowingBuffer material_buffer;
 

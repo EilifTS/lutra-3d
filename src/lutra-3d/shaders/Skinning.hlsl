@@ -5,7 +5,8 @@
 [[vk::push_constant]]
 SkinningConstants constants;
 
-LGX_STORAGE_BUFFERS RWStructuredBuffer<Vertex> writable_vertex_buffers[];
+LGX_STORAGE_BUFFERS RWStructuredBuffer<VertexPosition> writable_position_buffers[];
+LGX_STORAGE_BUFFERS RWStructuredBuffer<VertexAttributes> writable_attribute_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<JointWeights> joint_weight_buffers[];
 
 Transform BlendJoints(JointWeights joint_weights)
@@ -40,29 +41,34 @@ void CS(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    const RWStructuredBuffer<Vertex> vertices = writable_vertex_buffers[constants.vertex_buffer];
+    const RWStructuredBuffer<VertexPosition> positions = writable_position_buffers[constants.position_buffer];
     const uint index = constants.first_vertex + id.x;
     if (!constants.has_moved)
     {
-        vertices[index + constants.vertex_count] = vertices[index];
+        positions[index + constants.vertex_count] = positions[index];
         return;
     }
 
     const Transform transform = BlendJoints(joint_weight_buffers[constants.joint_weight_buffer][constants.first_joint_weights + id.x]);
     const float3x3 rotation_and_scale = GetRotationAndScale(transform);
 
-    Vertex vertex = vertices[constants.first_mesh_vertex + id.x];
-    const float3 position = mul(rotation_and_scale, GetPosition(vertex)) + GetTranslation(transform);
-    vertex.position[0] = position.x;
-    vertex.position[1] = position.y;
-    vertex.position[2] = position.z;
-    vertex.octahedral_normal = TurnNormal(vertex.octahedral_normal, rotation_and_scale);
+    const uint mesh_index = constants.first_mesh_vertex + id.x;
+    const float3 moved = mul(rotation_and_scale, ToFloat3(positions[mesh_index])) + GetTranslation(transform);
+    VertexPosition position;
+    position.coordinates[0] = moved.x;
+    position.coordinates[1] = moved.y;
+    position.coordinates[2] = moved.z;
 
-    Vertex last_vertex = vertex;
+    VertexPosition last_position = position;
     if (constants.has_last_image)
     {
-        last_vertex = vertices[index];
+        last_position = positions[index];
     }
-    vertices[index + constants.vertex_count] = last_vertex;
-    vertices[index] = vertex;
+    positions[index + constants.vertex_count] = last_position;
+    positions[index] = position;
+
+    const RWStructuredBuffer<VertexAttributes> attributes = writable_attribute_buffers[constants.attribute_buffer];
+    VertexAttributes turned = attributes[mesh_index];
+    turned.octahedral_normal = TurnNormal(turned.octahedral_normal, rotation_and_scale);
+    attributes[index] = turned;
 }

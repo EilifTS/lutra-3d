@@ -16,7 +16,7 @@
 namespace l3d
 {
 	/* Moves the vertices of instances with their joints, on the GPU. Each instance has vertices of its own for that in the
-	   vertex buffer of the scene, so that everything that draws them can treat them like those of a mesh.
+	   vertex buffers of the scene, so that everything that draws them can treat them like those of a mesh.
 
 	   The meshes and instances have the indices that they have in the scene. */
 	class Skinning
@@ -24,10 +24,11 @@ namespace l3d
 	public:
 		explicit Skinning(lgx::GraphicsContext& ctx);
 
-		/* The vertices of an instance in this image are followed by those in the last one */
+		/* The positions of an instance in this image are followed by those in the last one. The attributes after its own are
+		   not used. */
 		static constexpr u32 vertices_per_mesh_vertex = 2;
 
-		/* The first vertex is where the scene has put the vertices in its vertex buffer */
+		/* The first vertex is where the scene has put the vertices in its vertex buffers */
 		void AddMesh(u32 mesh_index, u32 first_vertex, std::span<const Vertex> vertices, std::span<const JointWeights> joint_weights);
 		void RemoveMesh(u32 mesh_index);
 
@@ -64,8 +65,8 @@ namespace l3d
 		/* In an order that only changes when one is added or removed */
 		std::span<const Instance> Instances() const { return instances; }
 
-		/* Moves the vertices of the instances whose pose changed. The vertex buffer is used for ShaderRead before and after. */
-		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, lgx::Buffer& vertex_buffer);
+		/* Moves the vertices of the instances whose pose changed. The buffers are used for ShaderRead before and after. */
+		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, lgx::Buffer& position_buffer, lgx::Buffer& attribute_buffer);
 
 		/* See GrowingBuffer */
 		bool HasOutgrownBuffer() const;

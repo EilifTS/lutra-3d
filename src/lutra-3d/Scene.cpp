@@ -15,7 +15,8 @@ namespace l3d
 	static constexpr u64 initial_light_count = 1 << 8;
 
 	Scene::Scene(lgx::GraphicsContext& ctx)
-		: vertex_buffer(ctx, initial_vertex_count * sizeof(gpu::Vertex), lgx::ResourceUsage::ShaderRead)
+		: position_buffer(ctx, initial_vertex_count * sizeof(gpu::VertexPosition), lgx::ResourceUsage::ShaderRead)
+		, attribute_buffer(ctx, initial_vertex_count * sizeof(gpu::VertexAttributes), lgx::ResourceUsage::ShaderRead)
 		, index_buffer(ctx, initial_index_count * sizeof(u32), lgx::ResourceUsage::IndexRead)
 		, material_buffer(ctx, initial_material_count * sizeof(gpu::Material), lgx::ResourceUsage::ShaderRead)
 		, instance_transforms(ctx)
@@ -62,14 +63,15 @@ namespace l3d
 
 		MeshUpload upload{};
 		BoxAround box_around{};
-		upload.vertices.reserve(vertices.size());
+		upload.positions.reserve(vertices.size());
+		upload.attributes.reserve(vertices.size());
 		for (const Vertex& vertex : vertices)
 		{
 			const lma::vec3& position = vertex.position;
-			upload.vertices.push_back({
-				.position = { position.x(), position.y(), position.z() },
+			upload.positions.push_back({ .coordinates = { position.x(), position.y(), position.z() } });
+			upload.attributes.push_back({
 				.octahedral_normal = pack_octahedral(vertex.normal),
-				.texture_coordinates = vertex.texture_coordinates,
+				.texture_coordinates = { vertex.texture_coordinates.x(), vertex.texture_coordinates.y() },
 			});
 			box_around.Add(position);
 		}
@@ -398,8 +400,9 @@ namespace l3d
 
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		const std::array<GrowingBuffer*, 4> buffers = {
-			&vertex_buffer,
+		const std::array<GrowingBuffer*, 5> buffers = {
+			&position_buffer,
+			&attribute_buffer,
 			&index_buffer,
 			&material_buffer,
 			&light_buffer,
@@ -419,7 +422,7 @@ namespace l3d
 		UploadMeshes(ctx, cmd_buf);
 		UploadMaterials(ctx, cmd_buf);
 		instance_transforms.Upload(ctx, cmd_buf);
-		skinning.Upload(ctx, cmd_buf, vertex_buffer.Current());
+		skinning.Upload(ctx, cmd_buf, position_buffer.Current(), attribute_buffer.Current());
 		UploadDraws(ctx, cmd_buf);
 		UploadLights(ctx, cmd_buf);
 	}
@@ -448,21 +451,26 @@ namespace l3d
 	void Scene::UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		/* Skinned instances need room for their vertices too, without an upload */
-		const u64 vertex_buffer_size = vertex_ranges.Capacity() * sizeof(gpu::Vertex);
-		if (pending_meshes.empty() && vertex_buffer_size <= vertex_buffer.Current().Size())
+		const u64 positions_size = vertex_ranges.Capacity() * sizeof(gpu::VertexPosition);
+		const u64 attributes_size = vertex_ranges.Capacity() * sizeof(gpu::VertexAttributes);
+		const bool has_room = positions_size <= position_buffer.Current().Size() && attributes_size <= attribute_buffer.Current().Size();
+		if (pending_meshes.empty() && has_room)
 		{
 			return;
 		}
 
-		vertex_buffer.BeginWrites(ctx, cmd_buf, vertex_buffer_size);
+		position_buffer.BeginWrites(ctx, cmd_buf, positions_size);
+		attribute_buffer.BeginWrites(ctx, cmd_buf, attributes_size);
 		index_buffer.BeginWrites(ctx, cmd_buf, index_ranges.Capacity() * sizeof(u32));
 		for (const MeshUpload& upload : pending_meshes)
 		{
 			const StoredMesh& mesh = meshes.Get(upload.mesh);
-			vertex_buffer.Write(cmd_buf, upload.vertices.data(), upload.vertices.size() * sizeof(gpu::Vertex), mesh.first_vertex * sizeof(gpu::Vertex));
+			position_buffer.Write(cmd_buf, upload.positions.data(), upload.positions.size() * sizeof(gpu::VertexPosition), mesh.first_vertex * sizeof(gpu::VertexPosition));
+			attribute_buffer.Write(cmd_buf, upload.attributes.data(), upload.attributes.size() * sizeof(gpu::VertexAttributes), mesh.first_vertex * sizeof(gpu::VertexAttributes));
 			index_buffer.Write(cmd_buf, upload.indices.data(), upload.indices.size() * sizeof(u32), mesh.first_index * sizeof(u32));
 		}
-		vertex_buffer.EndWrites(cmd_buf);
+		position_buffer.EndWrites(cmd_buf);
+		attribute_buffer.EndWrites(cmd_buf);
 		index_buffer.EndWrites(cmd_buf);
 
 		pending_meshes.clear();

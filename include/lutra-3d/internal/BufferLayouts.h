@@ -25,12 +25,20 @@ namespace l3d::gpu
 	typedef row_major float4x4 Matrix;
 #endif
 
-	struct Vertex
+	/* In a buffer of its own, since shadows and motion need nothing else of a vertex */
+	struct VertexPosition
 	{
-		/* An array, since a float3 would leave a gap at the end of the struct */
-		float position[3];
+		/* An array, since a float3 would leave a gap after it */
+		float coordinates[3];
+	};
+
+	/* The rest of a vertex, at the same index as its position */
+	struct VertexAttributes
+	{
 		uint octahedral_normal;
-		float2 texture_coordinates;
+
+		/* An array, since a float2 would leave a gap before it */
+		float texture_coordinates[2];
 	};
 
 	/* How much a vertex follows each joint. The joints with a weight of 0 are 0 too. */

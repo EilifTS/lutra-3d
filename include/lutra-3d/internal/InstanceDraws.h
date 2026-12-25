@@ -18,7 +18,7 @@ namespace l3d
 	public:
 		explicit InstanceDraws(lgx::GraphicsContext& ctx);
 
-		/* Where a mesh is in the vertex and index buffer, and the box around it */
+		/* Where a mesh is in the vertex and index buffers, and the box around it */
 		struct Mesh
 		{
 			u32 first_vertex{};

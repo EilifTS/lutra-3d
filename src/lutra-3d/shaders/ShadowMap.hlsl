@@ -18,14 +18,14 @@ struct Varyings
 Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
 {
     const View view = view_buffers[constants.view_buffer][constants.view_index];
-    const Vertex vertex = vertex_buffers[constants.vertex_buffer][vertex_id];
+    const VertexPosition position = position_buffers[constants.position_buffer][vertex_id];
     const uint instance_index = index_buffers[constants.visible_instance_buffer][instance_id];
     const Instance instance = instance_buffers[constants.instance_buffer][instance_index];
 
     Varyings output;
-    output.position = mul(view.clip_from_relative, float4(GetRelativePosition(vertex, instance.transform, view), 1.0));
+    output.position = mul(view.clip_from_relative, float4(GetRelativePosition(position, instance.transform, view), 1.0));
 #ifdef IS_CUTOUT
-    output.texture_coordinates = vertex.texture_coordinates;
+    output.texture_coordinates = GetTextureCoordinates(attribute_buffers[constants.attribute_buffer][vertex_id]);
     output.material_index = instance.material_index;
 #endif
     return output;

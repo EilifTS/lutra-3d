@@ -142,7 +142,7 @@ namespace l3d
 		return instance.is_pose_pending || instance.is_previous_outdated;
 	}
 
-	void Skinning::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, lgx::Buffer& vertex_buffer)
+	void Skinning::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, lgx::Buffer& position_buffer, lgx::Buffer& attribute_buffer)
 	{
 		UploadJointWeights(ctx, cmd_buf);
 		if (std::ranges::none_of(instances, are_vertices_outdated))
@@ -155,7 +155,8 @@ namespace l3d
 		UploadPendingJoints(ctx, cmd_buf);
 
 		/* No barriers between the dispatches, since each writes to the vertices of another instance */
-		cmd_buf.Barrier(vertex_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
+		cmd_buf.Barrier(position_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
+		cmd_buf.Barrier(attribute_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
 		cmd_buf.BindPipeline(pipeline);
 		for (Instance& instance : instances)
 		{
@@ -166,7 +167,8 @@ namespace l3d
 
 			const Mesh& mesh = meshes.at(instance.mesh_index);
 			const gpu::SkinningConstants constants{
-				.vertex_buffer = vertex_buffer.Index(),
+				.position_buffer = position_buffer.Index(),
+				.attribute_buffer = attribute_buffer.Index(),
 				.joint_weight_buffer = joint_weight_buffer.Current().Index(),
 				.joint_buffer = joint_buffer.Current().Index(),
 				.first_joint = instance.first_pending_joint,
@@ -188,7 +190,8 @@ namespace l3d
 			instance.is_pose_pending = false;
 			instance.was_uploaded = true;
 		}
-		cmd_buf.Barrier(vertex_buffer, lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::ShaderRead);
+		cmd_buf.Barrier(position_buffer, lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::ShaderRead);
+		cmd_buf.Barrier(attribute_buffer, lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::ShaderRead);
 
 		pending_joints.clear();
 	}
