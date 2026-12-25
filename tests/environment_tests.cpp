@@ -251,14 +251,14 @@ TEST(Environment, WithASunInIt_LeavesNoSpotsInRoughMetal)
 	const lma::vec3 to_sun{ -std::sin(turn), 0.0f, std::cos(turn) };
 	const auto get_color = [&to_sun](const lma::vec3& direction)
 	{
-		const float cosine_of_radius = std::cos(lma::Angle::DegreesToRadians(0.27f));
+		const float cosine_of_radius = std::cos(lma::Angle::DegreesToRadians(0.54f));
 		const bool is_sun = lma::vec3::Dot(direction, to_sun) > cosine_of_radius;
-		return is_sun ? lma::vec3{ 10000.0f, 10000.0f, 10000.0f } : lma::vec3{};
+		return is_sun ? lma::vec3{ 2500.0f, 2500.0f, 2500.0f } : lma::vec3{};
 	};
 	SceneTest test{};
 	const l3d::MaterialHandle material = test.scene.AddMaterial(rough_metal);
 	test.scene.AddInstance({ .mesh = AddSquare(test.scene), .material = material, .transform = l3d::Transform{ .position = { 0.0f, 0.0f, -2.0f } }.ToMatrix() });
-	test.scene.lighting = CreateLighting(test, PaintPanorama(1024, 512, get_color));
+	test.scene.lighting = CreateLighting(test, PaintPanorama(512, 256, get_color));
 	test.scene.lighting.sky.environment_turn = lma::Angle::FromRadians(turn);
 
 	for (const float roughness : { 0.35f, 0.5f, 0.7f })

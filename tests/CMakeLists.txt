@@ -26,15 +26,52 @@ set(SYNCHRONIZATION_VALIDATION VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALI
 # and crashes if it was a render target. The tests that do so only get synchronization validation.
 set(TESTS_THAT_DESTROY_USED_RESOURCES "Antialiasing.TurnedOffAgain_LeavesNoHistory:Bloom.InALargerImage_GoesEquallyFar:Bloom.InATinyImage_KeepsTheLight:Environment.RemoveEnvironment_LeavesTheOthers:InstanceTransforms.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Scene.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Skinning.GrowingBeyondTheInitialBuffers_KeepsThePoses")
 
+# It also makes a test several times slower, since the driver has much larger shaders to compile. So only these get it,
+# which together use every resource that the shaders do. Add one for each shader or resource that is added.
+set(TESTS_OF_EVERY_SHADER_RESOURCE
+    AmbientOcclusion.AfterResize_LooksTheSame
+    AmbientOcclusion.InAReflection_OnlyDarkensWhatIsHidden
+    Antialiasing.Resize_StartsAgain
+    Antialiasing.StillImage_DoesNotFlicker
+    Bloom.AfterResize_LooksTheSame
+    Culling.WithManyDraws_KeepsTheInstancesOfEach
+    Culling.WithMoreMeshesThanFitInTheFirstBuffers_DrawsEach
+    Environment.InAMirror_IsWhatIsInTheReflectedDirection
+    Environment.OfTheSky_CanChangeWithoutAnUpload
+    Environment.WithOneColor_LooksLikeAUniformSky
+    InstanceTransforms.*
+    Light.RemoveLight_LeavesTheOthers
+    Light.Thousands_LightTheirOwnPartOfTheWall
+    Material.AlphaCutoff_ShowsWhatIsBehindTheTransparentParts
+    Material.MetallicRoughnessTexture_HasRoughnessInGreenAndMetallicInBlue
+    Material.NormalTexture_ActsLikeTheSameNormalInTheMesh
+    Material.OcclusionTexture_DarkensTheSkylight
+    Material.SetMaterial_ReplacesTheTexture_WhichCanThenBeRemoved
+    Material.TextureWrap_DecidesWhatIsOutsideOfTheTexture
+    Renderer.Render_ScenesAndCamerasInOneCommandBuffer_AreIndependent
+    Renderer.Render_WithPipelinesCreatedAtOnce_LooksTheSame
+    Renderer.Resize_RendersWithTheOtherSize
+    Scene.AddMesh_InThePlaceOfARemovedOne_DrawsTheAddedMesh
+    Scene.RemoveInstance_LeavesTheOthers
+    Shadow.AtEveryDistance_IsWhereTheCasterIs
+    Shadow.OfACutout_LetsLightThroughTheTransparentParts
+    Skinning.RemoveInstance_LeavesThePosesOfTheOthers
+    Skinning.SetPoses_StartsEachPoseAtItsFirstJoint
+    Skinning.SeveralMeshes_HaveTheirOwnWeights
+    Skinning.Shadow_FollowsThePose)
+list(JOIN TESTS_OF_EVERY_SHADER_RESOURCE ":" TESTS_OF_EVERY_SHADER_RESOURCE)
+
 # Tests that run at the same time can corrupt the cache of the validation layer, which makes every test after that fail
 gtest_discover_tests(tests
-    TEST_FILTER "-${TESTS_THAT_DESTROY_USED_RESOURCES}"
+    TEST_FILTER "${TESTS_OF_EVERY_SHADER_RESOURCE}-${TESTS_THAT_DESTROY_USED_RESOURCES}"
     PROPERTIES
     ENVIRONMENT VK_LAYER_ENABLES=${GPU_ASSISTED_VALIDATION},${SYNCHRONIZATION_VALIDATION}
     ENVIRONMENT_MODIFICATION VK_LAYER_USE_INSTRUMENTED_SHADER_CACHE=set:false
     FAIL_REGULAR_EXPRESSION "VL ERROR")
-gtest_discover_tests(tests
-    TEST_FILTER "${TESTS_THAT_DESTROY_USED_RESOURCES}"
-    PROPERTIES
-    ENVIRONMENT VK_LAYER_ENABLES=${SYNCHRONIZATION_VALIDATION}
-    FAIL_REGULAR_EXPRESSION "VL ERROR")
+foreach(TEST_FILTER IN ITEMS "${TESTS_THAT_DESTROY_USED_RESOURCES}" "-${TESTS_OF_EVERY_SHADER_RESOURCE}:${TESTS_THAT_DESTROY_USED_RESOURCES}")
+    gtest_discover_tests(tests
+        TEST_FILTER "${TEST_FILTER}"
+        PROPERTIES
+        ENVIRONMENT VK_LAYER_ENABLES=${SYNCHRONIZATION_VALIDATION}
+        FAIL_REGULAR_EXPRESSION "VL ERROR")
+endforeach()
