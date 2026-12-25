@@ -146,24 +146,27 @@ namespace
 		return l3d::Transform{ .position = offset }.ToMatrix();
 	}
 
-	struct GltfTest : SceneTest
+	/* Has to be possible without warnings */
+	l3d::Model LoadFile(l3d::Scene& scene, const StripFile& file, const TestFolder& folder)
 	{
-		/* Has to be possible to load without warnings */
-		l3d::Model Load(const StripFile& file)
-		{
-			l3d::GltfResult result = l3d::LoadGltf(scene, file.WriteTo(folder));
-			EXPECT_TRUE(result.model.has_value()) << result.error;
-			EXPECT_TRUE(result.warnings.empty()) << result.warnings.front();
-			return result.model.value_or(l3d::Model{});
-		}
+		l3d::GltfResult result = l3d::LoadGltf(scene, file.WriteTo(folder));
+		EXPECT_TRUE(result.model.has_value()) << result.error;
+		EXPECT_TRUE(result.warnings.empty()) << result.warnings.front();
+		return result.model.value_or(l3d::Model{});
+	}
+
+	struct GltfTest : SceneWithoutRenderer
+	{
+		l3d::Model Load(const StripFile& file) { return LoadFile(scene, file, folder); }
 
 		TestFolder folder{};
 	};
 
 	RenderedImage RenderFile(const StripFile& file)
 	{
-		GltfTest test{};
-		l3d::AddInstances(test.scene, test.Load(file), in_front_of_the_camera.ToMatrix());
+		SceneTest test{};
+		const TestFolder folder{};
+		l3d::AddInstances(test.scene, LoadFile(test.scene, file, folder), in_front_of_the_camera.ToMatrix());
 		return test.Render();
 	}
 

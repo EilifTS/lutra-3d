@@ -149,7 +149,7 @@ TEST(Scene, RemoveLastInstance_LeavesTheSky)
 
 TEST(Scene, AddedAfterRemoval_DoesNotGetTheRemovedHandle)
 {
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const auto removed = test.scene.AddMaterial({});
 	test.scene.RemoveMaterial(removed);
 
@@ -231,7 +231,7 @@ TEST(Scene, GrowingBeyondTheInitialBuffers_KeepsWhatWasThere)
 
 TEST(SceneDeathTest, UsingARemovedHandle_StopsTheProgram)
 {
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const auto instance = test.scene.AddInstance({ .mesh = AddSquare(test.scene), .material = test.scene.AddMaterial({}) });
 	test.scene.RemoveInstance(instance);
 
@@ -241,7 +241,7 @@ TEST(SceneDeathTest, UsingARemovedHandle_StopsTheProgram)
 
 TEST(SceneDeathTest, SetTransforms_WithTooFewTransforms_StopsTheProgram)
 {
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const l3d::Instance instance{ .mesh = AddSquare(test.scene), .material = test.scene.AddMaterial({}) };
 	const std::vector<l3d::InstanceHandle> handles = test.scene.AddInstances(std::vector{ instance, instance });
 
@@ -250,14 +250,14 @@ TEST(SceneDeathTest, SetTransforms_WithTooFewTransforms_StopsTheProgram)
 
 TEST(SceneDeathTest, AddInstance_WithoutAMesh_StopsTheProgram)
 {
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 
 	EXPECT_DEATH(test.scene.AddInstance({ .material = test.scene.AddMaterial({}) }), "The mesh is not in the scene");
 }
 
 TEST(SceneDeathTest, RemovingWhatAnInstanceUses_StopsTheProgram)
 {
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const auto mesh = AddSquare(test.scene);
 	const auto material = test.scene.AddMaterial({});
 	test.scene.AddInstance({ .mesh = mesh, .material = material });

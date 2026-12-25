@@ -244,7 +244,7 @@ TEST(Gltf, LoadGltf_WithATextureThatIsUsedTwice_AddsItOnce)
 {
 	const TestFolder folder{};
 	WriteImage(folder, "image.png");
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const SquareFile file{ .material = R"({ "occlusionTexture": { "index": 0 }, "normalTexture": { "index": 0 }, "emissiveTexture": { "index": 0 } })" };
 
 	const l3d::GltfResult result = l3d::LoadGltf(test.scene, file.WriteTo(folder));
@@ -257,7 +257,7 @@ TEST(Gltf, LoadGltf_WithATextureThatIsUsedTwice_AddsItOnce)
 TEST(Gltf, LoadGltf_GivesTheCornersOfTheModel)
 {
 	const TestFolder folder{};
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 
 	const l3d::GltfResult result = l3d::LoadGltf(test.scene, SquareFile{ .nodes = R"({ "mesh": 0, "translation": [5, 6, 7], "scale": [2, 3, 4] })" }.WriteTo(folder));
 
@@ -291,7 +291,7 @@ TEST(Gltf, RemoveModel_RemovesEverythingThatWasAdded)
 TEST(Gltf, LoadGltf_WithUnsupportedFeatures_WarnsAboutEach)
 {
 	const TestFolder folder{};
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const SquareFile file{
 		.material = R"({ "alphaMode": "BLEND" })",
 		.nodes = R"({ "mesh": 0, "scale": [-1, 1, 1] })",
@@ -323,7 +323,7 @@ class GltfWithAnError : public testing::TestWithParam<BrokenFile>
 TEST_P(GltfWithAnError, LoadGltf_SaysWhatIsWrong)
 {
 	const TestFolder folder{};
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const std::string path = GetParam().file.WriteTo(folder);
 
 	const l3d::GltfResult result = l3d::LoadGltf(test.scene, path);
@@ -345,7 +345,7 @@ INSTANTIATE_TEST_SUITE_P(, GltfWithAnError, testing::Values(
 TEST(Gltf, LoadGltf_OfSomethingElse_SaysSo)
 {
 	const TestFolder folder{};
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 
 	const l3d::GltfResult missing = l3d::LoadGltf(test.scene, folder.PathOf("missing.gltf"));
 	const l3d::GltfResult text = l3d::LoadGltf(test.scene, folder.Write("text.gltf", "This is not a glTF file"));

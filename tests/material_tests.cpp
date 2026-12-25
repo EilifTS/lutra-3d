@@ -36,33 +36,43 @@ namespace
 		return { ToUnorm8(0.5f + 0.5f * direction.x()), ToUnorm8(0.5f + 0.5f * direction.y()), ToUnorm8(0.5f + 0.5f * direction.z()), 255 };
 	}
 
-	/* A square with a material, which can use textures that are added first */
-	template <typename CreateMaterial>
-	RenderedImage RenderSquare(const l3d::Lighting& lighting, const CreateMaterial& create_material, const Square& square = {}, const l3d::Transform& transform = in_front_of_the_camera)
+	struct SquareTest : SceneTest
 	{
-		SceneTest test{};
-		test.scene.lighting = lighting;
-		const l3d::MaterialHandle material = test.scene.AddMaterial(create_material(test.scene));
-		test.scene.AddInstance({ .mesh = AddSquare(test.scene, square), .material = material, .transform = transform.ToMatrix() });
-		return test.Render();
-	}
+		/* A square with a material, which can use textures that are added first. It replaces the last square. */
+		template <typename CreateMaterial>
+		RenderedImage RenderSquare(const l3d::Lighting& lighting, const CreateMaterial& create_material, const Square& square = {}, const l3d::Transform& transform = in_front_of_the_camera)
+		{
+			if (instance != l3d::InstanceHandle{})
+			{
+				scene.RemoveInstance(instance);
+			}
+			scene.lighting = lighting;
+			const l3d::MaterialHandle material = scene.AddMaterial(create_material(scene));
+			instance = scene.AddInstance({ .mesh = AddSquare(scene, square), .material = material, .transform = transform.ToMatrix() });
+			return Render();
+		}
+
+		l3d::InstanceHandle instance{};
+	};
 }
 
 TEST(Material, BaseColorTexture_IsReadAsSrgbAndMultiplied)
 {
-	const RenderedImage textured = RenderSquare(only_sun, [](l3d::Scene& scene)
+	SquareTest test{};
+	const RenderedImage textured = test.RenderSquare(only_sun, [](l3d::Scene& scene)
 		{
 			return l3d::Material{ .base_color = { 1.0f, 0.5f, 1.0f }, .base_color_texture = AddPlainTexture(scene, { 188, 188, 0, 255 }, l3d::TextureContent::Color) };
 		});
 
 	/* 188 is about half as bright as 255 */
-	const RenderedImage expected = RenderSquare(only_sun, [](l3d::Scene&) { return l3d::Material{ .base_color = { 0.503f, 0.2515f, 0.0f } }; });
+	const RenderedImage expected = test.RenderSquare(only_sun, [](l3d::Scene&) { return l3d::Material{ .base_color = { 0.503f, 0.2515f, 0.0f } }; });
 	ExpectNear(textured.Middle(), expected.Middle(), 1);
 }
 
 TEST(Material, TextureCoordinates_StartAtTheTopLeft)
 {
-	const RenderedImage image = RenderSquare(only_sun, [](l3d::Scene& scene)
+	SquareTest test{};
+	const RenderedImage image = test.RenderSquare(only_sun, [](l3d::Scene& scene)
 		{
 			return l3d::Material{ .base_color_texture = scene.AddTexture(CreateImage(2, 2, { red, green, blue, black }), l3d::TextureContent::Color, l3d::TextureWrap::Clamp) };
 		});
@@ -77,9 +87,10 @@ TEST(Material, TextureCoordinates_StartAtTheTopLeft)
 
 TEST(Material, TextureWrap_DecidesWhatIsOutsideOfTheTexture)
 {
-	const auto render = [](l3d::TextureWrap wrap)
+	SquareTest test{};
+	const auto render = [&test](l3d::TextureWrap wrap)
 	{
-		return RenderSquare(only_sun, [wrap](l3d::Scene& scene)
+		return test.RenderSquare(only_sun, [wrap](l3d::Scene& scene)
 			{
 				return l3d::Material{ .base_color_texture = scene.AddTexture(CreateImage(2, 1, { red, green }), l3d::TextureContent::Color, wrap) };
 			}, { .texture_repeats = 2.0f });
@@ -95,6 +106,7 @@ TEST(Material, TextureWrap_DecidesWhatIsOutsideOfTheTexture)
 
 TEST(Material, TextureWithDetailsSmallerThanAPixel_ShowsTheirAverage)
 {
+	SquareTest test{};
 	constexpr u32 size = 256;
 	std::vector<Pixel> checkerboard(size * size);
 	for (u32 i = 0; i < size * size; i++)
@@ -103,25 +115,26 @@ TEST(Material, TextureWithDetailsSmallerThanAPixel_ShowsTheirAverage)
 		checkerboard[i] = is_white ? white : black;
 	}
 
-	const RenderedImage textured = RenderSquare(only_sun, [&](l3d::Scene& scene)
+	const RenderedImage textured = test.RenderSquare(only_sun, [&](l3d::Scene& scene)
 		{
 			return l3d::Material{ .base_color_texture = scene.AddTexture(CreateImage(size, size, checkerboard), l3d::TextureContent::Color) };
 		}, { .texture_repeats = 3.0f });
 
-	const RenderedImage expected = RenderSquare(only_sun, [](l3d::Scene&) { return l3d::Material{ .base_color = { 0.5f, 0.5f, 0.5f } }; });
+	const RenderedImage expected = test.RenderSquare(only_sun, [](l3d::Scene&) { return l3d::Material{ .base_color = { 0.5f, 0.5f, 0.5f } }; });
 	ExpectNear(textured.At(-0.31f, 0.17f), expected.At(-0.31f, 0.17f), 1);
 	ExpectNear(textured.At(0.23f, -0.4f), expected.At(0.23f, -0.4f), 1);
 }
 
 TEST(Material, MetallicRoughnessTexture_HasRoughnessInGreenAndMetallicInBlue)
 {
-	const RenderedImage textured = RenderSquare(only_sun_from_the_top_right, [](l3d::Scene& scene)
+	SquareTest test{};
+	const RenderedImage textured = test.RenderSquare(only_sun_from_the_top_right, [](l3d::Scene& scene)
 		{
 			const l3d::TextureHandle texture = AddPlainTexture(scene, { 255, 153, 51, 255 }, l3d::TextureContent::Values);
 			return l3d::Material{ .base_color = { 0.9f, 0.5f, 0.1f }, .metallic = 1.0f, .roughness = 0.5f, .metallic_roughness_texture = texture };
 		});
 
-	const RenderedImage expected = RenderSquare(only_sun_from_the_top_right, [](l3d::Scene&)
+	const RenderedImage expected = test.RenderSquare(only_sun_from_the_top_right, [](l3d::Scene&)
 		{
 			return l3d::Material{ .base_color = { 0.9f, 0.5f, 0.1f }, .metallic = 0.2f, .roughness = 0.3f };
 		});
@@ -131,6 +144,7 @@ TEST(Material, MetallicRoughnessTexture_HasRoughnessInGreenAndMetallicInBlue)
 
 TEST(Material, NormalTexture_ActsLikeTheSameNormalInTheMesh)
 {
+	SquareTest test{};
 	const lma::vec3 to_the_right = lma::vec3(0.7f, 0.0f, 1.0f).GetNormalized();
 	const lma::vec3 up = lma::vec3(0.0f, 0.7f, 1.0f).GetNormalized();
 	const lma::vec3 to_the_left_and_down = lma::vec3(-0.5f, -0.3f, 1.0f).GetNormalized();
@@ -143,12 +157,12 @@ TEST(Material, NormalTexture_ActsLikeTheSameNormalInTheMesh)
 		{
 			SCOPED_TRACE(testing::Message() << "normal " << normal.x() << ' ' << normal.y() << ", facing the camera " << (&transform != &transforms[2]));
 			/* The light comes from behind the camera, which sees the back of the square that is turned around */
-			const RenderedImage textured = RenderSquare(only_sun_from_the_top_right, [&](l3d::Scene& scene)
+			const RenderedImage textured = test.RenderSquare(only_sun_from_the_top_right, [&](l3d::Scene& scene)
 				{
 					return l3d::Material{ .normal_texture = AddPlainTexture(scene, ToPixel(normal), l3d::TextureContent::Values), .double_sided = true };
 				}, {}, transform);
 
-			const RenderedImage expected = RenderSquare(only_sun_from_the_top_right, [](l3d::Scene&) { return l3d::Material{ .double_sided = true }; }, { .normal = normal }, transform);
+			const RenderedImage expected = test.RenderSquare(only_sun_from_the_top_right, [](l3d::Scene&) { return l3d::Material{ .double_sided = true }; }, { .normal = normal }, transform);
 
 			ExpectNear(textured.Middle(), expected.Middle(), 2);
 			EXPECT_NE(textured.Middle(), black);
@@ -158,52 +172,52 @@ TEST(Material, NormalTexture_ActsLikeTheSameNormalInTheMesh)
 
 TEST(Material, NormalScaleOfZero_LeavesTheNormalOfTheMesh)
 {
-	const RenderedImage textured = RenderSquare(only_sun_from_the_top_right, [](l3d::Scene& scene)
+	SquareTest test{};
+	const RenderedImage textured = test.RenderSquare(only_sun_from_the_top_right, [](l3d::Scene& scene)
 		{
 			const l3d::TextureHandle texture = AddPlainTexture(scene, ToPixel({ 0.6f, 0.0f, 0.8f }), l3d::TextureContent::Values);
 			return l3d::Material{ .normal_texture = texture, .normal_scale = 0.0f };
 		});
 
-	const RenderedImage expected = RenderSquare(only_sun_from_the_top_right, [](l3d::Scene&) { return l3d::Material{}; });
+	const RenderedImage expected = test.RenderSquare(only_sun_from_the_top_right, [](l3d::Scene&) { return l3d::Material{}; });
 	ExpectNear(textured.Middle(), expected.Middle(), 1);
 }
 
 TEST(Material, OcclusionTexture_DarkensTheSkylight)
 {
-	const RenderedImage image = RenderSquare({ .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.5f, 0.5f, 0.5f }) }, [](l3d::Scene& scene)
+	SquareTest test{};
+	const RenderedImage image = test.RenderSquare({ .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.5f, 0.5f, 0.5f }) }, [](l3d::Scene& scene)
 		{
 			/* In red, and with the strength it lets half of the light through */
 			return l3d::Material{ .occlusion_texture = AddPlainTexture(scene, { 95, 255, 255, 255 }, l3d::TextureContent::Values), .occlusion_strength = 0.8f };
 		});
 
 	/* A white surface reflects as much as the sky gives it */
-	SceneTest darker_sky{};
-	darker_sky.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.249f, 0.249f, 0.249f }) };
-	ExpectNear(image.Middle(), darker_sky.Render().Middle(), 1);
+	ExpectNear(image.Middle(), test.RenderSky({ 0.249f, 0.249f, 0.249f }), 1);
 }
 
 TEST(Material, OcclusionTexture_DoesNotAffectTheSun)
 {
-	const RenderedImage image = RenderSquare(only_sun, [](l3d::Scene& scene)
+	SquareTest test{};
+	const RenderedImage image = test.RenderSquare(only_sun, [](l3d::Scene& scene)
 		{
 			return l3d::Material{ .occlusion_texture = AddPlainTexture(scene, black, l3d::TextureContent::Values) };
 		});
 
-	const RenderedImage expected = RenderSquare(only_sun, [](l3d::Scene&) { return l3d::Material{}; });
+	const RenderedImage expected = test.RenderSquare(only_sun, [](l3d::Scene&) { return l3d::Material{}; });
 	EXPECT_EQ(image.Middle(), expected.Middle());
 }
 
 TEST(Material, Emissive_IsAddedToTheReflectedLight)
 {
+	SquareTest test{};
 	const l3d::Lighting lighting{ .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.0f, 0.2f, 0.0f }) };
-	const RenderedImage image = RenderSquare(lighting, [](l3d::Scene& scene)
+	const RenderedImage image = test.RenderSquare(lighting, [](l3d::Scene& scene)
 		{
 			return l3d::Material{ .emissive = { 0.8f, 0.0f, 0.8f }, .emissive_texture = AddPlainTexture(scene, { 188, 255, 0, 255 }, l3d::TextureContent::Color) };
 		});
 
-	SceneTest colored_sky{};
-	colored_sky.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.402f, 0.2f, 0.0f }) };
-	ExpectNear(image.Middle(), colored_sky.Render().Middle(), 1);
+	ExpectNear(image.Middle(), test.RenderSky({ 0.402f, 0.2f, 0.0f }), 1);
 }
 
 TEST(Material, AlphaCutoff_ShowsWhatIsBehindTheTransparentParts)
@@ -232,10 +246,11 @@ TEST(Material, AlphaCutoff_ShowsWhatIsBehindTheTransparentParts)
 
 TEST(Material, DoubleSided_LooksTheSameFromBehind)
 {
+	SquareTest test{};
 	const auto create_material = [](l3d::Scene&) { return l3d::Material{ .double_sided = true }; };
 
-	const RenderedImage front = RenderSquare(only_sun, create_material);
-	const RenderedImage back = RenderSquare(only_sun, create_material, {}, turned_around);
+	const RenderedImage front = test.RenderSquare(only_sun, create_material);
+	const RenderedImage back = test.RenderSquare(only_sun, create_material, {}, turned_around);
 
 	EXPECT_NE(front.Middle(), black);
 	ExpectNear(back.Middle(), front.Middle(), 1);
@@ -278,7 +293,8 @@ TEST(Material, SetMaterial_ReplacesTheTexture_WhichCanThenBeRemoved)
 
 TEST(Material, RemoveTexture_BeforeItWasUploaded_DoesNotAffectTheNextOne)
 {
-	const RenderedImage image = RenderSquare(only_sun, [](l3d::Scene& scene)
+	SquareTest test{};
+	const RenderedImage image = test.RenderSquare(only_sun, [](l3d::Scene& scene)
 		{
 			scene.RemoveTexture(AddPlainTexture(scene, red, l3d::TextureContent::Color));
 			return l3d::Material{ .base_color_texture = AddPlainTexture(scene, green, l3d::TextureContent::Color) };
@@ -289,7 +305,7 @@ TEST(Material, RemoveTexture_BeforeItWasUploaded_DoesNotAffectTheNextOne)
 
 TEST(MaterialDeathTest, RemoveTexture_ThatAMaterialUses_StopsTheProgram)
 {
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const l3d::TextureHandle texture = AddPlainTexture(test.scene, red, l3d::TextureContent::Color);
 	const l3d::MaterialHandle material = test.scene.AddMaterial({ .base_color_texture = texture, .emissive_texture = texture });
 
@@ -302,7 +318,7 @@ TEST(MaterialDeathTest, RemoveTexture_ThatAMaterialUses_StopsTheProgram)
 
 TEST(MaterialDeathTest, AddMaterial_WithARemovedTexture_StopsTheProgram)
 {
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const l3d::TextureHandle texture = AddPlainTexture(test.scene, red, l3d::TextureContent::Color);
 	test.scene.RemoveTexture(texture);
 

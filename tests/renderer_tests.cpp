@@ -118,14 +118,16 @@ TEST(Renderer, Render_SurfaceThatFacesTheCamera_IsNotTakenForSky)
 
 TEST(Renderer, Render_WhiteSurfaces_AreAsBrightAsAUniformSky)
 {
+	SceneTest test{};
+	test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.5f, 0.5f, 0.5f }) };
+	const l3d::MaterialHandle material = test.scene.AddMaterial({});
+	const l3d::Transform tilted{ .position = { 0.0f, 0.0f, -2.0f }, .rotation = lma::quat::RotationY(0.8f) };
+	test.scene.AddInstance({ .mesh = AddSquare(test.scene), .material = material, .transform = tilted.ToMatrix() });
 	for (const float metallic : { 0.0f, 1.0f })
 	{
 		for (const float roughness : { 0.0f, 0.5f, 1.0f })
 		{
-			SceneTest test{};
-			test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.5f, 0.5f, 0.5f }) };
-			const l3d::Transform tilted{ .position = { 0.0f, 0.0f, -2.0f }, .rotation = lma::quat::RotationY(0.8f) };
-			AddSquareWith(test.scene, { .metallic = metallic, .roughness = roughness }, tilted);
+			test.scene.SetMaterial(material, { .metallic = metallic, .roughness = roughness });
 
 			const RenderedImage image = test.Render();
 

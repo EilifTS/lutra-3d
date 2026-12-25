@@ -38,43 +38,53 @@ namespace
 
 TEST(Light, PointLight_GetsWeakerAsTheSquareOfTheDistance)
 {
+	const Pixel expected = RenderWallInTheSun(2.0f);
+	WallTest test{};
+	const l3d::LightHandle light = test.scene.AddLight(l3d::PointLight{});
 	for (const float distance : { 0.5f, 1.0f, 2.0f })
 	{
-		WallTest test{};
-		test.scene.AddLight(l3d::PointLight{ .position = { 0.0f, 0.0f, -4.0f + distance }, .intensity = white * (2.0f * distance * distance), .range = far_range });
+		test.scene.SetLight(light, l3d::PointLight{ .position = { 0.0f, 0.0f, -4.0f + distance }, .intensity = white * (2.0f * distance * distance), .range = far_range });
 
 		SCOPED_TRACE(distance);
-		ExpectNear(test.Render().Middle(), RenderWallInTheSun(2.0f), 1);
+		ExpectNear(test.Render().Middle(), expected, 1);
 	}
 }
 
 TEST(Light, PointLight_ShinesInEveryDirection)
 {
+	SceneTest test{};
+	test.scene.lighting = darkness;
+	const l3d::MaterialHandle material = test.scene.AddMaterial({ .roughness = 1.0f });
 	for (const lma::vec3& position : { lma::vec3(3.0f, 0.0f, -4.0f), lma::vec3(-3.0f, 0.0f, -4.0f), lma::vec3(0.0f, 3.0f, -4.0f), lma::vec3(0.0f, -3.0f, -4.0f) })
 	{
-		SceneTest test{};
-		test.scene.lighting = darkness;
-		const l3d::MeshHandle square = AddSquare(test.scene, { .normal = (position - lma::vec3(0.0f, 0.0f, -4.0f)).GetNormalized() });
-		test.scene.AddInstance({ .mesh = square, .material = test.scene.AddMaterial({ .roughness = 1.0f }), .transform = l3d::Transform{ .position = { 0.0f, 0.0f, -4.0f } }.ToMatrix() });
-		test.scene.AddLight(l3d::PointLight{ .position = position, .intensity = white * 20.0f });
+		const l3d::MeshHandle mesh = AddSquare(test.scene, { .normal = (position - lma::vec3(0.0f, 0.0f, -4.0f)).GetNormalized() });
+		const l3d::InstanceHandle square = test.scene.AddInstance({ .mesh = mesh, .material = material, .transform = l3d::Transform{ .position = { 0.0f, 0.0f, -4.0f } }.ToMatrix() });
+		const l3d::LightHandle light = test.scene.AddLight(l3d::PointLight{ .position = position, .intensity = white * 20.0f });
 
 		EXPECT_NE(test.Render().Middle(), black);
+
+		test.scene.RemoveInstance(square);
+		test.scene.RemoveLight(light);
 	}
 }
 
 TEST(Light, SpotLight_CanPointInEveryDirection)
 {
+	SceneTest test{};
+	test.scene.lighting = darkness;
+	const l3d::MaterialHandle material = test.scene.AddMaterial({ .roughness = 1.0f });
 	for (const lma::vec3& direction : { lma::vec3(1.0f, 0.0f, 0.0f), lma::vec3(-1.0f, 0.0f, 0.0f), lma::vec3(0.0f, 1.0f, 0.0f), lma::vec3(0.0f, -1.0f, 0.0f) })
 	{
-		SceneTest test{};
-		test.scene.lighting = darkness;
 		const lma::vec3 square_position{ 0.0f, 0.0f, -4.0f };
-		const l3d::MeshHandle square = AddSquare(test.scene, { .normal = direction * -1.0f });
-		test.scene.AddInstance({ .mesh = square, .material = test.scene.AddMaterial({ .roughness = 1.0f }), .transform = l3d::Transform{ .position = square_position }.ToMatrix() });
-		test.scene.AddLight(l3d::SpotLight{ .position = square_position - direction * 3.0f, .direction = direction, .intensity = white * 20.0f });
+		const l3d::MeshHandle mesh = AddSquare(test.scene, { .normal = direction * -1.0f });
+		const l3d::InstanceHandle square = test.scene.AddInstance({ .mesh = mesh, .material = material, .transform = l3d::Transform{ .position = square_position }.ToMatrix() });
+		const l3d::LightHandle light = test.scene.AddLight(l3d::SpotLight{ .position = square_position - direction * 3.0f, .direction = direction, .intensity = white * 20.0f });
 
 		SCOPED_TRACE(testing::Message() << direction.x() << ", " << direction.y());
 		EXPECT_NE(test.Render().Middle(), black);
+
+		test.scene.RemoveInstance(square);
+		test.scene.RemoveLight(light);
 	}
 }
 
@@ -97,10 +107,11 @@ TEST(Light, AtTheSurface_DoesNotBreakTheImage)
 
 TEST(Light, NearTheRange_FadesOut)
 {
-	const auto render_with_range = [](float range)
+	WallTest test{};
+	const l3d::LightHandle light = test.scene.AddLight(l3d::PointLight{});
+	const auto render_with_range = [&](float range)
 	{
-		WallTest test{};
-		test.scene.AddLight(l3d::PointLight{ .position = { 0.0f, 0.0f, -2.0f }, .intensity = white * 8.0f, .range = range });
+		test.scene.SetLight(light, l3d::PointLight{ .position = { 0.0f, 0.0f, -2.0f }, .intensity = white * 8.0f, .range = range });
 		return test.Render().Middle();
 	};
 
@@ -132,15 +143,14 @@ TEST(Light, SpotLight_IsAsBrightAsAPointLightInsideOfTheCone)
 TEST(Light, EveryPixel_IsLitOnce)
 {
 	const lma::vec3 position{ 0.3f, 0.2f, -2.0f };
-	WallTest point_light_test{};
-	point_light_test.scene.AddLight(l3d::PointLight{ .position = position, .intensity = white * 30.0f, .range = far_range });
-	const RenderedImage in_point_light = point_light_test.Render();
+	WallTest test{};
+	const l3d::LightHandle light = test.scene.AddLight(l3d::PointLight{ .position = position, .intensity = white * 30.0f, .range = far_range });
+	const RenderedImage in_point_light = test.Render();
 
 	/* The corners of the wall are 72 degrees from the first direction, and inside of the inner angle for both */
 	for (const lma::vec3& direction : { into_the_view, lma::vec3(0.1f, -0.05f, -1.0f) })
 	{
-		WallTest spot_light_test{};
-		spot_light_test.scene.AddLight(l3d::SpotLight{
+		test.scene.SetLight(light, l3d::SpotLight{
 			.position = position,
 			.direction = direction,
 			.intensity = white * 30.0f,
@@ -148,7 +158,7 @@ TEST(Light, EveryPixel_IsLitOnce)
 			.inner_angle = lma::Angle::FromDegrees(85.0f),
 			.outer_angle = lma::Angle::FromDegrees(89.0f),
 		});
-		EXPECT_EQ(spot_light_test.Render().pixels, in_point_light.pixels);
+		EXPECT_EQ(test.Render().pixels, in_point_light.pixels);
 	}
 }
 
@@ -412,7 +422,7 @@ TEST(Light, TooBrightToStore_IsWhite)
 
 TEST(LightDeathTest, SetLights_WithTooFewValues_StopsTheProgram)
 {
-	SceneTest test{};
+	SceneWithoutRenderer test{};
 	const std::vector<l3d::LightHandle> lights = { test.scene.AddLight(l3d::PointLight{}), test.scene.AddLight(l3d::PointLight{}) };
 
 	EXPECT_DEATH(test.scene.SetLights(lights, std::vector{ l3d::PointLight{} }), "There are 1 values for 2 lights");

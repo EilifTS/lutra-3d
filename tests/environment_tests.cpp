@@ -62,14 +62,6 @@ namespace
 		return { .sun = no_sun, .sky = { .environment = test.scene.AddEnvironment(std::move(panorama)) } };
 	}
 
-	/* The middle of an image with nothing but a sky with this color */
-	Pixel GetPixelOf(const lma::vec3& color)
-	{
-		SceneTest test{};
-		test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform(color) };
-		return test.Render().Middle();
-	}
-
 	Pixel RenderTowards(SceneTest& test, const lma::vec3& target)
 	{
 		test.camera.LookAt(target);
@@ -77,21 +69,29 @@ namespace
 	}
 
 	/* The square covers the middle of the view, and leaves room for the background around it */
-	void AddSquareInFront(SceneTest& test, const l3d::Material& material, const lma::quat& rotation = {})
+	l3d::InstanceHandle AddSquareInFront(SceneTest& test, l3d::MaterialHandle material, const lma::quat& rotation = {})
 	{
 		const l3d::Transform transform{ .position = { 0.0f, 0.0f, -2.0f }, .rotation = rotation };
-		test.scene.AddInstance({ .mesh = AddSquare(test.scene), .material = test.scene.AddMaterial(material), .transform = transform.ToMatrix() });
+		return test.scene.AddInstance({ .mesh = AddSquare(test.scene), .material = material, .transform = transform.ToMatrix() });
+	}
+
+	l3d::InstanceHandle AddSquareInFront(SceneTest& test, const l3d::Material& material, const lma::quat& rotation = {})
+	{
+		return AddSquareInFront(test, test.scene.AddMaterial(material), rotation);
 	}
 }
 
 TEST(Environment, WithOneColor_LooksLikeAUniformSky)
 {
 	const lma::vec3 color{ 0.5f, 0.3f, 0.1f };
+	SceneTest test{};
+	const l3d::MaterialHandle square_material = test.scene.AddMaterial({});
+	AddSquareInFront(test, square_material);
+	const l3d::Lighting environment_lighting = CreateLighting(test, PaintPanorama(color));
 	for (const l3d::Material& material : { mirror, rough_metal, matte })
 	{
-		SceneTest test{};
-		AddSquareInFront(test, material);
-		test.scene.lighting = CreateLighting(test, PaintPanorama(color));
+		test.scene.SetMaterial(square_material, material);
+		test.scene.lighting = environment_lighting;
 		const RenderedImage with_environment = test.Render();
 		test.scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform(color) };
 		const RenderedImage with_sky = test.Render();
@@ -160,10 +160,10 @@ TEST(Environment, BehindTheObjects_HasItsMiddleInFrontOfTheCamera)
 	SceneTest test{};
 	test.scene.lighting = CreateLighting(test, PaintPanorama(64, 32, GetColorOfSide));
 
-	ExpectNear(test.Render().Middle(), GetPixelOf(green), 1);
-	ExpectNear(RenderTowards(test, { 1.0f, 0.0f, 0.0f }), GetPixelOf(red), 1);
-	ExpectNear(RenderTowards(test, { -1.0f, 0.0f, 0.0f }), GetPixelOf(blue), 1);
-	ExpectNear(RenderTowards(test, { 0.0f, 0.0f, 1.0f }), GetPixelOf(blue), 1);
+	ExpectNear(test.Render().Middle(), test.RenderSky(green), 1);
+	ExpectNear(RenderTowards(test, { 1.0f, 0.0f, 0.0f }), test.RenderSky(red), 1);
+	ExpectNear(RenderTowards(test, { -1.0f, 0.0f, 0.0f }), test.RenderSky(blue), 1);
+	ExpectNear(RenderTowards(test, { 0.0f, 0.0f, 1.0f }), test.RenderSky(blue), 1);
 }
 
 TEST(Environment, AboveTheCamera_IsTheTopOfTheImage)
@@ -171,8 +171,8 @@ TEST(Environment, AboveTheCamera_IsTheTopOfTheImage)
 	SceneTest test{};
 	test.scene.lighting = CreateLighting(test, PaintPanorama(64, 32, [](const lma::vec3& direction) { return direction.y() > 0.0f ? red : blue; }));
 
-	ExpectNear(RenderTowards(test, { 0.0f, 1.0f, 0.0f }), GetPixelOf(red), 1);
-	ExpectNear(RenderTowards(test, { 0.0f, -1.0f, 0.0f }), GetPixelOf(blue), 1);
+	ExpectNear(RenderTowards(test, { 0.0f, 1.0f, 0.0f }), test.RenderSky(red), 1);
+	ExpectNear(RenderTowards(test, { 0.0f, -1.0f, 0.0f }), test.RenderSky(blue), 1);
 }
 
 TEST(Environment, Turned_GoesCounterclockwiseFromAbove)
@@ -182,8 +182,8 @@ TEST(Environment, Turned_GoesCounterclockwiseFromAbove)
 
 	test.scene.lighting.sky.environment_turn = lma::Angle::FromDegrees(90.0f);
 
-	ExpectNear(RenderTowards(test, { -1.0f, 0.0f, 0.0f }), GetPixelOf(green), 1);
-	ExpectNear(RenderTowards(test, { 0.0f, 0.0f, -1.0f }), GetPixelOf(red), 1);
+	ExpectNear(RenderTowards(test, { -1.0f, 0.0f, 0.0f }), test.RenderSky(green), 1);
+	ExpectNear(RenderTowards(test, { 0.0f, 0.0f, -1.0f }), test.RenderSky(red), 1);
 }
 
 TEST(Environment, InAMirror_IsWhatIsInTheReflectedDirection)
@@ -193,22 +193,26 @@ TEST(Environment, InAMirror_IsWhatIsInTheReflectedDirection)
 	AddSquareInFront(test, mirror, lma::quat::RotationY(eighth_turn));
 	test.scene.lighting = CreateLighting(test, PaintPanorama(64, 32, GetColorOfSide));
 
-	ExpectNear(test.Render().Middle(), GetPixelOf(red), 3);
+	ExpectNear(test.Render().Middle(), test.RenderSky(red), 3);
 
 	test.scene.lighting.sky.environment_turn = lma::Angle::FromDegrees(-90.0f);
-	ExpectNear(test.Render().Middle(), GetPixelOf(green), 3);
+	ExpectNear(test.Render().Middle(), test.RenderSky(green), 3);
 }
 
 TEST(Environment, Brightness_ChangesTheBackgroundAndTheLight)
 {
+	SceneTest test{};
+	const l3d::MaterialHandle square_material = test.scene.AddMaterial({});
+	AddSquareInFront(test, square_material);
+	l3d::Lighting brighter_lighting = CreateLighting(test, PaintPanorama({ 0.2f, 0.2f, 0.2f }));
+	brighter_lighting.sky.environment_brightness = 3.0f;
+	const l3d::Lighting bright_lighting = CreateLighting(test, PaintPanorama({ 0.6f, 0.6f, 0.6f }));
 	for (const l3d::Material& material : { mirror, matte })
 	{
-		SceneTest test{};
-		AddSquareInFront(test, material);
-		test.scene.lighting = CreateLighting(test, PaintPanorama({ 0.2f, 0.2f, 0.2f }));
-		test.scene.lighting.sky.environment_brightness = 3.0f;
+		test.scene.SetMaterial(square_material, material);
+		test.scene.lighting = brighter_lighting;
 		const RenderedImage brighter = test.Render();
-		test.scene.lighting = CreateLighting(test, PaintPanorama({ 0.6f, 0.6f, 0.6f }));
+		test.scene.lighting = bright_lighting;
 		const RenderedImage bright = test.Render();
 
 		SCOPED_TRACE(testing::Message() << "roughness " << material.roughness);
@@ -226,17 +230,17 @@ TEST(Environment, WithASmallAndBrightLight_LightsTheSideThatFacesIt)
 		return is_lamp ? lma::vec3{ 60.0f, 60.0f, 60.0f } : lma::vec3{};
 	};
 	constexpr float turn_to_side = 1.2f;
-	SceneTest facing_it{};
-	AddSquareInFront(facing_it, matte, lma::quat::RotationY(turn_to_side));
-	facing_it.scene.lighting = CreateLighting(facing_it, PaintPanorama(128, 64, get_color));
-	SceneTest facing_away{};
-	AddSquareInFront(facing_away, matte, lma::quat::RotationY(-turn_to_side));
-	facing_away.scene.lighting = CreateLighting(facing_away, PaintPanorama(128, 64, get_color));
+	SceneTest test{};
+	const l3d::InstanceHandle square = AddSquareInFront(test, matte, lma::quat::RotationY(turn_to_side));
+	test.scene.lighting = CreateLighting(test, PaintPanorama(128, 64, get_color));
 
 	/* The lamp takes up a hundredth of what the surface sees, and is nearly straight above it */
-	const Pixel lit = facing_it.Render().Middle();
-	EXPECT_GT(lit.r, GetPixelOf({ 0.7f, 0.7f, 0.7f }).r);
-	ExpectNear(facing_away.Render().Middle(), {}, 5);
+	const Pixel lit = test.Render().Middle();
+	test.scene.RemoveInstance(square);
+	AddSquareInFront(test, matte, lma::quat::RotationY(-turn_to_side));
+	const Pixel facing_away = test.Render().Middle();
+	EXPECT_GT(lit.r, test.RenderSky({ 0.7f, 0.7f, 0.7f }).r);
+	ExpectNear(facing_away, {}, 5);
 }
 
 /* The sun is behind the camera and as large as the real one. Its reflection should be the same at each of these places around
@@ -297,8 +301,8 @@ TEST(Environment, WithTexelsThatAreNotColors_StillLightsTheScene)
 
 	const RenderedImage image = test.Render();
 
-	ExpectNear(image.Middle(), GetPixelOf(green), 3);
-	ExpectNear(image.At(-0.9f, 0.0f), GetPixelOf(green), 1);
+	ExpectNear(image.Middle(), test.RenderSky(green), 3);
+	ExpectNear(image.At(-0.9f, 0.0f), test.RenderSky(green), 1);
 }
 
 TEST(Environment, TooBrightToStore_IsWhite)
@@ -326,10 +330,10 @@ TEST(Environment, OfTheSky_CanChangeWithoutAnUpload)
 	const l3d::EnvironmentHandle blue_environment = test.scene.AddEnvironment(PaintPanorama(blue));
 
 	test.scene.lighting = { .sun = no_sun, .sky = { .environment = red_environment } };
-	ExpectNear(test.Render().Middle(), GetPixelOf(red), 1);
+	ExpectNear(test.Render().Middle(), test.RenderSky(red), 1);
 
 	test.scene.lighting.sky.environment = blue_environment;
-	ExpectNear(test.Render().Middle(), GetPixelOf(blue), 1);
+	ExpectNear(test.Render().Middle(), test.RenderSky(blue), 1);
 }
 
 TEST(Environment, RemoveEnvironment_LeavesTheOthers)
@@ -347,7 +351,7 @@ TEST(Environment, RemoveEnvironment_LeavesTheOthers)
 	EXPECT_FALSE(test.scene.Contains(removed));
 	EXPECT_FALSE(test.scene.Contains(removed_before_the_upload));
 	EXPECT_TRUE(test.scene.Contains(kept));
-	ExpectNear(test.Render().Middle(), GetPixelOf(blue), 1);
+	ExpectNear(test.Render().Middle(), test.RenderSky(blue), 1);
 }
 
 TEST(EnvironmentDeathTest, Render_WithARemovedEnvironment_StopsTheProgram)

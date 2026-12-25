@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <ostream>
+#include <utility>
 #include <vector>
 
 struct Pixel
@@ -74,7 +75,15 @@ inline RenderedImage RenderImage(lgx::GraphicsContext& ctx, l3d::Renderer& rende
 	return DownloadImage(ctx, target);
 }
 
-/* What a scene is rendered with in the tests. The camera is at the origin and looks along the negative z axis. */
+/* For tests that do not render, since a renderer takes most of the time to set up */
+struct SceneWithoutRenderer
+{
+	lgx::GraphicsContext ctx{ "Test context" };
+	l3d::Scene scene{ ctx };
+};
+
+/* What a scene is rendered with in the tests. The camera is at the origin and looks along the negative z axis. To render
+   many images, change the scene of one of these instead of using another for each, which takes much longer. */
 struct SceneTest
 {
 	lgx::GraphicsContext ctx{ "Test context" };
@@ -83,6 +92,20 @@ struct SceneTest
 	l3d::Camera camera{ .vertical_field_of_view = lma::Angle::FromDegrees(90.0f) };
 
 	RenderedImage Render() { return RenderImage(ctx, renderer, scene, camera); }
+
+	/* What a sky with this color looks like, with a camera that is behind everything in the scene and looks away from it */
+	Pixel RenderSky(const lma::vec3& color)
+	{
+		const l3d::Camera away_from_the_scene{ .position = { 0.0f, 0.0f, 1000.0f }, .rotation = lma::quat::RotationY(static_cast<float>(lma::pi)) };
+		const l3d::Camera camera_before = std::exchange(camera, away_from_the_scene);
+		const l3d::Lighting lighting_before = std::exchange(scene.lighting, { .sun = { .illuminance = {} }, .sky = l3d::Sky::Uniform(color) });
+
+		const Pixel pixel = Render().Middle();
+
+		camera = camera_before;
+		scene.lighting = lighting_before;
+		return pixel;
+	}
 };
 
 /* The pixels are in rows from the top left */

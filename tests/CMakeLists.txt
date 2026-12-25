@@ -24,7 +24,7 @@ set(SYNCHRONIZATION_VALIDATION VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALI
 
 # GPU-assisted validation reports a buffer that was destroyed after its last use, if something else is rendered after that,
 # and crashes if it was a render target. The tests that do so only get synchronization validation.
-set(TESTS_THAT_DESTROY_USED_RESOURCES "Antialiasing.TurnedOffAgain_LeavesNoHistory:Environment.RemoveEnvironment_LeavesTheOthers:InstanceTransforms.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Scene.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Skinning.GrowingBeyondTheInitialBuffers_KeepsThePoses")
+set(TESTS_THAT_DESTROY_USED_RESOURCES "Antialiasing.TurnedOffAgain_LeavesNoHistory:Bloom.InALargerImage_GoesEquallyFar:Bloom.InATinyImage_KeepsTheLight:Environment.RemoveEnvironment_LeavesTheOthers:InstanceTransforms.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Scene.GrowingBeyondTheInitialBuffers_KeepsWhatWasThere:Skinning.GrowingBeyondTheInitialBuffers_KeepsThePoses")
 
 # Tests that run at the same time can corrupt the cache of the validation layer, which makes every test after that fail
 gtest_discover_tests(tests

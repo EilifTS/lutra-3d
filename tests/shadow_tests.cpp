@@ -17,13 +17,20 @@ namespace
 		explicit ShadowTest(float wall_distance = 4.0f)
 		{
 			scene.lighting = { .sun = { .direction = { 0.0f, -1.0f, -1.0f }, .illuminance = white * 2.0f }, .sky = l3d::Sky::Uniform({}) };
-			AddSquareWith({}, { .position = { 0.0f, 0.0f, -wall_distance }, .scale = white * (2.0f * wall_distance) });
+			MoveWall(wall_distance);
+		}
+
+		void MoveWall(float distance)
+		{
+			scene.SetTransform(wall, l3d::Transform{ .position = { 0.0f, 0.0f, -distance }, .scale = white * (2.0f * distance) }.ToMatrix());
 		}
 
 		l3d::InstanceHandle AddSquareWith(const l3d::Material& material, const l3d::Transform& transform)
 		{
 			return scene.AddInstance({ .mesh = AddSquare(scene), .material = scene.AddMaterial(material), .transform = transform.ToMatrix() });
 		}
+
+		l3d::InstanceHandle wall{ AddSquareWith({}, {}) };
 	};
 }
 
@@ -85,10 +92,12 @@ INSTANTIATE_TEST_SUITE_P(, ShadowCasterElsewhere, testing::Values(
 
 TEST(Shadow, AtEveryDistance_IsWhereTheCasterIs)
 {
+	ShadowTest test{};
+	const l3d::InstanceHandle caster = test.AddSquareWith({}, {});
 	for (const float distance : { 0.5f, 2.0f, 6.0f, 20.0f, 60.0f, 85.0f })
 	{
-		ShadowTest test(distance);
-		test.AddSquareWith({}, { .position = { 0.0f, distance, 0.0f }, .scale = white * (0.1f * distance) });
+		test.MoveWall(distance);
+		test.scene.SetTransform(caster, l3d::Transform{ .position = { 0.0f, distance, 0.0f }, .scale = white * (0.1f * distance) }.ToMatrix());
 
 		const RenderedImage image = test.Render();
 

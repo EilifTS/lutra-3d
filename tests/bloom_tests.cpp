@@ -23,9 +23,8 @@ namespace
 	};
 
 	/* The red of a pixel at a distance to the right of the middle, relative to the size of the image */
-	int GetRedNextToTheMiddle(float half_size, u32 size, float distance)
+	int GetRedNextToTheMiddle(ShiningSquareTest& test, u32 size, float distance)
 	{
-		ShiningSquareTest test(half_size, { 20.0f, 20.0f, 20.0f });
 		test.renderer.Resize(test.ctx, size, size);
 		lgx::RenderTarget target(test.ctx, size, size);
 		lgx::CommandBuffer cmd_buf(test.ctx);
@@ -108,15 +107,15 @@ TEST(Bloom, WithTheSameLightEverywhere_ChangesNothing)
 
 TEST(Bloom, InALargerImage_GoesEquallyFar)
 {
-	constexpr float half_size = 0.2f;
+	ShiningSquareTest test(0.2f, { 20.0f, 20.0f, 20.0f });
 	for (const float distance : { 0.14f, 0.18f })
 	{
 		SCOPED_TRACE(testing::Message() << "distance " << distance);
-		const int red = GetRedNextToTheMiddle(half_size, 129, distance);
+		const int red = GetRedNextToTheMiddle(test, 129, distance);
 		EXPECT_GT(red, 30);
-		EXPECT_NEAR(GetRedNextToTheMiddle(half_size, 255, distance), red, 12);
-		EXPECT_NEAR(GetRedNextToTheMiddle(half_size, 257, distance), red, 12);
-		EXPECT_NEAR(GetRedNextToTheMiddle(half_size, 513, distance), red, 12);
+		EXPECT_NEAR(GetRedNextToTheMiddle(test, 255, distance), red, 12);
+		EXPECT_NEAR(GetRedNextToTheMiddle(test, 257, distance), red, 12);
+		EXPECT_NEAR(GetRedNextToTheMiddle(test, 513, distance), red, 12);
 	}
 }
 
@@ -168,9 +167,10 @@ TEST(Bloom, AfterResize_LooksTheSame)
 TEST(Bloom, InATinyImage_KeepsTheLight)
 {
 	constexpr float larger_than_the_image = 3.0f;
+	ShiningSquareTest test(larger_than_the_image, { 20.0f, 20.0f, 20.0f });
 	for (const u32 size : { 1u, 2u, 3u, 7u, 15u, 16u, 17u, 31u })
 	{
 		SCOPED_TRACE(testing::Message() << "size " << size);
-		EXPECT_GT(GetRedNextToTheMiddle(larger_than_the_image, size, 0.0f), 250);
+		EXPECT_GT(GetRedNextToTheMiddle(test, size, 0.0f), 250);
 	}
 }
