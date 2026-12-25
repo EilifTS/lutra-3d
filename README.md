@@ -41,6 +41,9 @@ l3d::Camera camera{ .position = { 0.0f, 2.0f, 5.0f } };
 camera.LookAt({ 0.0f, 0.0f, 0.0f });
 ```
 
+Both create all of their pipelines at once, so that no effect makes a game stutter when it is first used. Programs that only
+render a few images, such as tests, start faster with `l3d::PipelineCreation::OnFirstUse` as the last argument of each.
+
 Then for every frame:
 
 ```cpp

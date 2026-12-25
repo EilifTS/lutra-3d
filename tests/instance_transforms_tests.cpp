@@ -15,7 +15,7 @@ namespace
 	struct InstanceTransformsTest
 	{
 		lgx::GraphicsContext ctx{ "Lutra3D tests" };
-		l3d::InstanceTransforms transforms{ ctx };
+		l3d::InstanceTransforms transforms{ ctx, l3d::PipelineCreation::OnFirstUse };
 
 		/* The instances from 0 on, each at its own index */
 		void AddInstances(u32 count)

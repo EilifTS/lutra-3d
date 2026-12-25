@@ -13,13 +13,13 @@ namespace l3d
 	static constexpr u64 initial_joint_weights_count = 1 << 12;
 	static constexpr u64 initial_joint_count = 1 << 10;
 
-	Skinning::Skinning(lgx::GraphicsContext& ctx)
+	Skinning::Skinning(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
 		: joint_weight_buffer(ctx, initial_joint_weights_count * sizeof(gpu::JointWeights), lgx::ResourceUsage::ShaderRead)
 		, joint_buffer(ctx, initial_joint_count * sizeof(gpu::Transform), lgx::ResourceUsage::ShaderRead)
 		, pipeline(ctx, {
 			.cs_code = Skinning_cs,
 			.push_constant_size = sizeof(gpu::SkinningConstants),
-		})
+		}, pipeline_creation)
 	{
 	}
 
@@ -157,7 +157,7 @@ namespace l3d
 		/* No barriers between the dispatches, since each writes to the vertices of another instance */
 		cmd_buf.Barrier(position_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
 		cmd_buf.Barrier(attribute_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
-		cmd_buf.BindPipeline(pipeline);
+		cmd_buf.BindPipeline(pipeline.Get());
 		for (Instance& instance : instances)
 		{
 			if (!are_vertices_outdated(instance))

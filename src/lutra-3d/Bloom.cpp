@@ -8,15 +8,15 @@
 
 namespace l3d
 {
-	Bloom::Bloom(lgx::GraphicsContext& ctx)
+	Bloom::Bloom(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
 		: downsample_pipeline(ctx, {
 			.cs_code = BloomDownsample_cs,
 			.push_constant_size = sizeof(gpu::BloomDownsampleConstants),
-		})
+		}, pipeline_creation)
 		, upsample_pipeline(ctx, {
 			.cs_code = BloomUpsample_cs,
 			.push_constant_size = sizeof(gpu::BloomUpsampleConstants),
-		})
+		}, pipeline_creation)
 	{
 	}
 
@@ -61,7 +61,7 @@ namespace l3d
 
 	void Bloom::MakeSmaller(lgx::CommandBuffer& cmd_buf, u32 light_texture, float exposure)
 	{
-		cmd_buf.BindPipeline(downsample_pipeline);
+		cmd_buf.BindPipeline(downsample_pipeline.Get());
 		for (u32 mip = 0; mip < blurred_light.MipCount(); mip++)
 		{
 			const bool is_first = mip == 0;
@@ -80,7 +80,7 @@ namespace l3d
 
 	void Bloom::AddBlurrierMips(lgx::CommandBuffer& cmd_buf)
 	{
-		cmd_buf.BindPipeline(upsample_pipeline);
+		cmd_buf.BindPipeline(upsample_pipeline.Get());
 		for (u32 mip = blurred_light.MipCount() - 1; mip > 0; mip--)
 		{
 			const u32 width = lgx::CalculateMipSize(blurred_light.Width(), mip - 1);

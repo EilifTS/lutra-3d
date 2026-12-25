@@ -1,8 +1,8 @@
 #pragma once
 #include <lutra-3d/Camera.h>
+#include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
-#include <lutra-gfx/GraphicsPipeline.h>
 #include <lutra-gfx/RenderTarget.h>
 #include <lutra-math/Types.h>
 #include <lutra-math/Vector.h>
@@ -14,7 +14,7 @@ namespace l3d
 	class TemporalAntialiasing
 	{
 	public:
-		TemporalAntialiasing(lgx::GraphicsContext& ctx, lgx::TextureFormat light_format);
+		TemporalAntialiasing(lgx::GraphicsContext& ctx, lgx::TextureFormat light_format, PipelineCreation pipeline_creation);
 
 		/* Both forget the images so far. The GPU has to be done with them. */
 		void StartHistory(lgx::GraphicsContext& ctx, u32 width, u32 height);
@@ -41,7 +41,7 @@ namespace l3d
 		u32 Blend(lgx::CommandBuffer& cmd_buf, const Inputs& inputs, const Camera& camera);
 
 	private:
-		lgx::GraphicsPipeline pipeline{};
+		LazyGraphicsPipeline pipeline{};
 		lgx::TextureFormat light_format{};
 
 		/* The light of the last image after antialiasing, and that of the image before it, which the next one replaces */

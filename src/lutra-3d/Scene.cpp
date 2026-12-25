@@ -14,14 +14,14 @@ namespace l3d
 	static constexpr u64 initial_material_count = 1 << 8;
 	static constexpr u64 initial_light_count = 1 << 8;
 
-	Scene::Scene(lgx::GraphicsContext& ctx)
+	Scene::Scene(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
 		: position_buffer(ctx, initial_vertex_count * sizeof(gpu::VertexPosition), lgx::ResourceUsage::ShaderRead)
 		, attribute_buffer(ctx, initial_vertex_count * sizeof(gpu::VertexAttributes), lgx::ResourceUsage::ShaderRead)
 		, index_buffer(ctx, initial_index_count * sizeof(u32), lgx::ResourceUsage::IndexRead)
 		, material_buffer(ctx, initial_material_count * sizeof(gpu::Material), lgx::ResourceUsage::ShaderRead)
-		, environment_filter(ctx)
-		, instance_transforms(ctx)
-		, skinning(ctx)
+		, environment_filter(ctx, pipeline_creation)
+		, instance_transforms(ctx, pipeline_creation)
+		, skinning(ctx, pipeline_creation)
 		, draws(ctx)
 		, light_buffer(ctx, initial_light_count * sizeof(gpu::LocalLight), lgx::ResourceUsage::ShaderRead)
 	{

@@ -129,7 +129,7 @@ TEST(AmbientOcclusion, InACorner_HalfOfTheLightIsLeft)
 	/* The pixels have to be small, since the one at the corner is a bit away from it */
 	constexpr u32 size = 1025;
 	CornerTest test(1.0f);
-	l3d::Renderer large_renderer(test.ctx, size, size, lgx::TextureFormat::RGBA8);
+	l3d::Renderer large_renderer(test.ctx, size, size, lgx::TextureFormat::RGBA8, l3d::PipelineCreation::OnFirstUse);
 	lgx::RenderTarget target(test.ctx, size, size);
 
 	lgx::CommandBuffer cmd_buf(test.ctx);

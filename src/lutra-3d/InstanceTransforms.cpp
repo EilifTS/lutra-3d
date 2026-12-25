@@ -14,14 +14,14 @@ namespace l3d
 		return u64(1) << (instance_index % bits_per_word);
 	}
 
-	InstanceTransforms::InstanceTransforms(lgx::GraphicsContext& ctx)
+	InstanceTransforms::InstanceTransforms(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
 		: instance_buffer(ctx, initial_instance_count * sizeof(gpu::Instance), lgx::ResourceUsage::ShaderRead)
 		, previous_transform_buffer(ctx, initial_instance_count * sizeof(gpu::Transform), lgx::ResourceUsage::ShaderRead)
 		, update_buffer(ctx, initial_instance_count * sizeof(gpu::InstanceUpdate), lgx::ResourceUsage::ShaderRead)
 		, pipeline(ctx, {
 			.cs_code = InstanceUpdates_cs,
 			.push_constant_size = sizeof(gpu::InstanceUpdatesConstants),
-		})
+		}, pipeline_creation)
 	{
 	}
 
@@ -91,7 +91,7 @@ namespace l3d
 		};
 		cmd_buf.Barrier(Instances(), lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
 		cmd_buf.Barrier(PreviousTransforms(), lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeWrite);
-		cmd_buf.BindPipeline(pipeline);
+		cmd_buf.BindPipeline(pipeline.Get());
 		cmd_buf.PushConstants(&constants, sizeof(constants));
 		cmd_buf.Dispatch((constants.update_count + gpu::instance_updates_group_size - 1) / gpu::instance_updates_group_size, 1, 1);
 		cmd_buf.Barrier(Instances(), lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::ShaderRead);

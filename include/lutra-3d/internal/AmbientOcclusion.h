@@ -1,8 +1,8 @@
 #pragma once
 #include <lutra-3d/Lighting.h>
+#include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
-#include <lutra-gfx/GraphicsPipeline.h>
 #include <lutra-gfx/RenderTarget.h>
 #include <lutra-math/Types.h>
 #include <lutra-math/Vector.h>
@@ -18,7 +18,7 @@ namespace l3d
 	class AmbientOcclusion
 	{
 	public:
-		explicit AmbientOcclusion(lgx::GraphicsContext& ctx);
+		AmbientOcclusion(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation);
 
 		/* Has to be called before the first Render, and again for images of another size. The GPU has to be done with the
 		   last ones. */
@@ -30,8 +30,8 @@ namespace l3d
 		u32 Render(lgx::CommandBuffer& cmd_buf, const gpu::GeometryTextures& textures, u32 lighting_buffer, const Sky& sky, const lma::vec2& pattern_shift);
 
 	private:
-		lgx::GraphicsPipeline pipeline{};
-		lgx::GraphicsPipeline blur_pipeline{};
+		LazyGraphicsPipeline pipeline{};
+		LazyGraphicsPipeline blur_pipeline{};
 		lgx::RenderTarget noisy_occlusion{};
 		lgx::RenderTarget occlusion{};
 	};

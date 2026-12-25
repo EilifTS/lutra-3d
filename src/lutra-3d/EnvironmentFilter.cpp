@@ -13,15 +13,15 @@ namespace l3d
 {
 	static constexpr lgx::TextureFormat light_format = lgx::TextureFormat::RGBA16Float;
 
-	EnvironmentFilter::EnvironmentFilter(lgx::GraphicsContext& ctx)
+	EnvironmentFilter::EnvironmentFilter(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
 		: reflections_pipeline(ctx, {
 			.cs_code = EnvironmentReflections_cs,
 			.push_constant_size = sizeof(gpu::EnvironmentReflectionsConstants),
-		})
+		}, pipeline_creation)
 		, diffuse_pipeline(ctx, {
 			.cs_code = EnvironmentDiffuse_cs,
 			.push_constant_size = sizeof(gpu::EnvironmentDiffuseConstants),
-		})
+		}, pipeline_creation)
 	{
 	}
 
@@ -97,7 +97,7 @@ namespace l3d
 			}),
 		};
 
-		cmd_buf.BindPipeline(reflections_pipeline);
+		cmd_buf.BindPipeline(reflections_pipeline.Get());
 		for (u32 mip = 0; mip <= roughest_mip; mip++)
 		{
 			const gpu::EnvironmentReflectionsConstants constants{
@@ -109,7 +109,7 @@ namespace l3d
 			dispatch(cmd_buf, constants, mirror_size >> mip);
 		}
 
-		cmd_buf.BindPipeline(diffuse_pipeline);
+		cmd_buf.BindPipeline(diffuse_pipeline.Get());
 		const gpu::EnvironmentDiffuseConstants constants{
 			.panorama_texture = textures.panorama.Index(),
 			.diffuse_image = textures.diffuse.StorageIndex(),

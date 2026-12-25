@@ -1,6 +1,6 @@
 #pragma once
+#include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-gfx/CommandBuffer.h>
-#include <lutra-gfx/ComputePipeline.h>
 #include <lutra-gfx/GraphicsContext.h>
 #include <lutra-gfx/Texture.h>
 #include <lutra-math/Types.h>
@@ -11,7 +11,7 @@ namespace l3d
 	class Bloom
 	{
 	public:
-		explicit Bloom(lgx::GraphicsContext& ctx);
+		Bloom(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation);
 
 		/* Has to be called before the first Render, and again for images of another size. The GPU has to be done with the
 		   last one. */
@@ -25,8 +25,8 @@ namespace l3d
 		void AddBlurrierMips(lgx::CommandBuffer& cmd_buf);
 		void DispatchForMip(lgx::CommandBuffer& cmd_buf, u32 mip);
 
-		lgx::ComputePipeline downsample_pipeline{};
-		lgx::ComputePipeline upsample_pipeline{};
+		LazyComputePipeline downsample_pipeline{};
+		LazyComputePipeline upsample_pipeline{};
 
 		/* Every mip has half of the width and height of the one before it, and is blurrier */
 		lgx::Texture blurred_light{};

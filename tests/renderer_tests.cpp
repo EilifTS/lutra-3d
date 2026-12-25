@@ -47,6 +47,28 @@ TEST(Renderer, Render_ToAnSrgbTarget_StoresTheSameColors)
 	ExpectNear(DownloadImage(test.ctx, target).Middle(), expected.Middle(), 1);
 }
 
+/* The other tests create them when they are first used */
+TEST(Renderer, Render_WithPipelinesCreatedAtOnce_LooksTheSame)
+{
+	SceneTest test{};
+	const auto add_objects = [](l3d::Scene& scene)
+	{
+		scene.lighting = { .sun = sun_from_behind_the_camera, .sky = l3d::Sky::Uniform({ 0.5f, 0.2f, 0.1f }) };
+		scene.AddLight(l3d::PointLight{ .position = { 0.0f, 0.0f, -2.0f }, .intensity = white });
+		AddSquareWith(scene, { .base_color = { 0.8f, 0.1f, 0.1f } }, { .position = { -1.0f, 0.0f, -4.0f } });
+		AddSquareWith(scene, { .emissive = white * 5.0f, .alpha_cutoff = 0.5f, .double_sided = true }, { .position = { 1.0f, 0.0f, -4.0f } });
+	};
+	test.camera.bloom = 0.05f;
+	add_objects(test.scene);
+	l3d::Scene scene(test.ctx);
+	add_objects(scene);
+	l3d::Renderer renderer(test.ctx, RenderedImage::size, RenderedImage::size, lgx::TextureFormat::RGBA8);
+
+	const RenderedImage image = RenderImage(test.ctx, renderer, scene, test.camera);
+
+	EXPECT_EQ(image.pixels, test.Render().pixels);
+}
+
 TEST(Renderer, Render_ShowsRightAndUpWhereTheyAre)
 {
 	SceneTest test{};
@@ -228,7 +250,7 @@ TEST(Renderer, Render_ScenesAndCamerasInOneCommandBuffer_AreIndependent)
 	SceneTest test{};
 	test.scene.lighting = { .sun = sun_from_behind_the_camera, .sky = l3d::Sky::Uniform({}) };
 	AddSquareWith(test.scene, {}, { .position = { 0.0f, 0.0f, -2.0f } });
-	l3d::Scene empty_scene(test.ctx);
+	l3d::Scene empty_scene(test.ctx, l3d::PipelineCreation::OnFirstUse);
 	empty_scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform({ 0.0f, 0.0f, 1.0f }) };
 	l3d::Camera camera_looking_away = test.camera;
 	camera_looking_away.LookAt({ 0.0f, 0.0f, 1.0f });

@@ -12,19 +12,19 @@ namespace l3d
 	/* Only two of the channels are used */
 	static constexpr lgx::TextureFormat occlusion_format = lgx::TextureFormat::RGBA8;
 
-	AmbientOcclusion::AmbientOcclusion(lgx::GraphicsContext& ctx)
+	AmbientOcclusion::AmbientOcclusion(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
 		: pipeline(ctx, {
 			.vs_code = AmbientOcclusion_vs,
 			.ps_code = AmbientOcclusion_ps,
 			.color_formats = { occlusion_format },
 			.push_constant_size = sizeof(gpu::AmbientOcclusionConstants),
-		})
+		}, pipeline_creation)
 		, blur_pipeline(ctx, {
 			.vs_code = AmbientOcclusionBlur_vs,
 			.ps_code = AmbientOcclusionBlur_ps,
 			.color_formats = { occlusion_format },
 			.push_constant_size = sizeof(gpu::AmbientOcclusionBlurConstants),
-		})
+		}, pipeline_creation)
 	{
 	}
 
@@ -71,7 +71,7 @@ namespace l3d
 			.direction_shift = pattern_shift.x(),
 			.step_shift = pattern_shift.y(),
 		};
-		draw(cmd_buf, pipeline, constants, noisy_occlusion);
+		draw(cmd_buf, pipeline.Get(), constants, noisy_occlusion);
 
 		const gpu::AmbientOcclusionBlurConstants blur_constants{
 			.textures = textures,
@@ -79,7 +79,7 @@ namespace l3d
 			.occlusion_texture = noisy_occlusion.Index(),
 			.distance = sky.occlusion_distance,
 		};
-		draw(cmd_buf, blur_pipeline, blur_constants, occlusion);
+		draw(cmd_buf, blur_pipeline.Get(), blur_constants, occlusion);
 		return occlusion.Index();
 	}
 }

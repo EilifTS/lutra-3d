@@ -1,6 +1,7 @@
 #pragma once
 #include <gtest/gtest.h>
 #include <lutra-3d/Camera.h>
+#include <lutra-3d/PipelineCreation.h>
 #include <lutra-3d/Renderer.h>
 #include <lutra-3d/Scene.h>
 #include <lutra-gfx/CommandBuffer.h>
@@ -79,7 +80,7 @@ inline RenderedImage RenderImage(lgx::GraphicsContext& ctx, l3d::Renderer& rende
 struct SceneWithoutRenderer
 {
 	lgx::GraphicsContext ctx{ "Test context" };
-	l3d::Scene scene{ ctx };
+	l3d::Scene scene{ ctx, l3d::PipelineCreation::OnFirstUse };
 };
 
 /* What a scene is rendered with in the tests. The camera is at the origin and looks along the negative z axis. To render
@@ -87,8 +88,8 @@ struct SceneWithoutRenderer
 struct SceneTest
 {
 	lgx::GraphicsContext ctx{ "Test context" };
-	l3d::Renderer renderer{ ctx, RenderedImage::size, RenderedImage::size, lgx::TextureFormat::RGBA8 };
-	l3d::Scene scene{ ctx };
+	l3d::Renderer renderer{ ctx, RenderedImage::size, RenderedImage::size, lgx::TextureFormat::RGBA8, l3d::PipelineCreation::OnFirstUse };
+	l3d::Scene scene{ ctx, l3d::PipelineCreation::OnFirstUse };
 	l3d::Camera camera{ .vertical_field_of_view = lma::Angle::FromDegrees(90.0f) };
 
 	RenderedImage Render() { return RenderImage(ctx, renderer, scene, camera); }

@@ -3,6 +3,7 @@
 #include <lutra-3d/JointWeights.h>
 #include <lutra-3d/Lighting.h>
 #include <lutra-3d/Material.h>
+#include <lutra-3d/PipelineCreation.h>
 #include <lutra-3d/Texture.h>
 #include <lutra-3d/Transform.h>
 #include <lutra-3d/Vertex.h>
@@ -44,7 +45,7 @@ namespace l3d
 	class Scene
 	{
 	public:
-		explicit Scene(lgx::GraphicsContext& ctx);
+		explicit Scene(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation = PipelineCreation::AtOnce);
 
 		/* The texture gets mips too, so that it looks right from far away */
 		TextureHandle AddTexture(lgx::Image image, TextureContent content, TextureWrap wrap = TextureWrap::Repeat);

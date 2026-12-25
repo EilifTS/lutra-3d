@@ -1,11 +1,11 @@
 #pragma once
 #include <lutra-3d/Camera.h>
 #include <lutra-3d/internal/BufferLayouts.h>
+#include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-3d/internal/View.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/DepthStencilBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
-#include <lutra-gfx/GraphicsPipeline.h>
 #include <lutra-math/Types.h>
 #include <lutra-math/Vector.h>
 #include <array>
@@ -17,7 +17,7 @@ namespace l3d
 	class ShadowMaps
 	{
 	public:
-		explicit ShadowMaps(lgx::GraphicsContext& ctx);
+		ShadowMaps(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation);
 
 		struct Cascades
 		{
@@ -33,14 +33,14 @@ namespace l3d
 		/* The instances are drawn between these, with gpu::GeometryConstants and the pipeline for their material */
 		void BeginRendering(lgx::CommandBuffer& cmd_buf, u32 cascade);
 		void EndRendering(lgx::CommandBuffer& cmd_buf, u32 cascade);
-		lgx::GraphicsPipeline& GetPipeline(bool is_cutout) { return is_cutout ? cutout_pipeline : pipeline; }
+		lgx::GraphicsPipeline& GetPipeline(bool is_cutout) { return (is_cutout ? cutout_pipeline : pipeline).Get(); }
 
 		/* For the shaders that read the shadow maps */
 		lma::uint4 GetIndices() const;
 
 	private:
-		lgx::GraphicsPipeline pipeline{};
-		lgx::GraphicsPipeline cutout_pipeline{};
+		LazyGraphicsPipeline pipeline{};
+		LazyGraphicsPipeline cutout_pipeline{};
 		std::array<lgx::DepthStencilBuffer, gpu::cascade_count> shadow_maps{};
 	};
 }

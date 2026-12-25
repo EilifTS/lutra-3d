@@ -1,18 +1,18 @@
 #pragma once
 #include <lutra-3d/Camera.h>
+#include <lutra-3d/PipelineCreation.h>
 #include <lutra-3d/Scene.h>
 #include <lutra-3d/internal/AmbientOcclusion.h>
 #include <lutra-3d/internal/Bloom.h>
+#include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-3d/internal/ShadowMaps.h>
 #include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-3d/internal/TemporalAntialiasing.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/CommonStructs.h>
-#include <lutra-gfx/ComputePipeline.h>
 #include <lutra-gfx/DepthStencilBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
-#include <lutra-gfx/GraphicsPipeline.h>
 #include <lutra-gfx/RenderTarget.h>
 #include <lutra-gfx/Texture.h>
 #include <array>
@@ -35,7 +35,7 @@ namespace l3d
 	public:
 		/* The size and format of the targets that Render gets. For a window they are the size of the frame and
 		   GraphicsContext::SwapchainFormat. */
-		Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format);
+		Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format, PipelineCreation pipeline_creation = PipelineCreation::AtOnce);
 
 		/* Waits for the GPU to finish. Can not be called between Render and the submission of its command buffer. */
 		void Resize(lgx::GraphicsContext& ctx, u32 width, u32 height);
@@ -65,13 +65,13 @@ namespace l3d
 		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target);
 
-		lgx::ComputePipeline culling_pipeline{};
+		LazyComputePipeline culling_pipeline{};
 
 		/* One for each SurfaceType */
-		std::array<lgx::GraphicsPipeline, SurfaceType::count> geometry_pipelines{};
-		lgx::GraphicsPipeline lighting_pipeline{};
-		lgx::GraphicsPipeline local_light_pipeline{};
-		lgx::GraphicsPipeline tonemapping_pipeline{};
+		std::array<LazyGraphicsPipeline, SurfaceType::count> geometry_pipelines{};
+		LazyGraphicsPipeline lighting_pipeline{};
+		LazyGraphicsPipeline local_light_pipeline{};
+		LazyGraphicsPipeline tonemapping_pipeline{};
 		bool is_target_srgb{};
 
 		lgx::Buffer view_buffer{};

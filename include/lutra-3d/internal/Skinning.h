@@ -3,10 +3,10 @@
 #include <lutra-3d/Vertex.h>
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
+#include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-3d/internal/RangeAllocator.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
-#include <lutra-gfx/ComputePipeline.h>
 #include <lutra-gfx/GraphicsContext.h>
 #include <lutra-math/Types.h>
 #include <map>
@@ -22,7 +22,7 @@ namespace l3d
 	class Skinning
 	{
 	public:
-		explicit Skinning(lgx::GraphicsContext& ctx);
+		Skinning(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation);
 
 		/* The positions of an instance in this image are followed by those in the last one. The attributes after its own are
 		   not used. */
@@ -114,6 +114,6 @@ namespace l3d
 		/* The pending joints of the last Upload */
 		GrowingBuffer joint_buffer;
 
-		lgx::ComputePipeline pipeline{};
+		LazyComputePipeline pipeline{};
 	};
 }

@@ -1,9 +1,9 @@
 #pragma once
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
+#include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
-#include <lutra-gfx/ComputePipeline.h>
 #include <lutra-gfx/GraphicsContext.h>
 #include <lutra-math/Types.h>
 #include <vector>
@@ -17,7 +17,7 @@ namespace l3d
 	class InstanceTransforms
 	{
 	public:
-		explicit InstanceTransforms(lgx::GraphicsContext& ctx);
+		InstanceTransforms(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation);
 
 		/* An instance that was removed can stay until another one gets its index. The offset is that of gpu::Instance. */
 		void Add(u32 instance_index, const gpu::Transform& transform, u32 material_index, u32 previous_vertex_offset);
@@ -52,6 +52,6 @@ namespace l3d
 		GrowingBuffer previous_transform_buffer;
 		GrowingBuffer update_buffer;
 
-		lgx::ComputePipeline pipeline{};
+		LazyComputePipeline pipeline{};
 	};
 }

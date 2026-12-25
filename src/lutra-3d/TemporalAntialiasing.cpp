@@ -9,13 +9,13 @@
 
 namespace l3d
 {
-	TemporalAntialiasing::TemporalAntialiasing(lgx::GraphicsContext& ctx, lgx::TextureFormat light_format)
+	TemporalAntialiasing::TemporalAntialiasing(lgx::GraphicsContext& ctx, lgx::TextureFormat light_format, PipelineCreation pipeline_creation)
 		: pipeline(ctx, {
 			.vs_code = TemporalAntialiasing_vs,
 			.ps_code = TemporalAntialiasing_ps,
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(gpu::TemporalAntialiasingConstants),
-		})
+		}, pipeline_creation)
 		, light_format(light_format)
 	{
 	}
@@ -73,7 +73,7 @@ namespace l3d
 		};
 
 		cmd_buf.Barrier(history, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
-		DrawFullscreen(cmd_buf, pipeline, constants, history.DefaultView(), history.Width(), history.Height());
+		DrawFullscreen(cmd_buf, pipeline.Get(), constants, history.DefaultView(), history.Width(), history.Height());
 		cmd_buf.Barrier(history, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 
 		history_length++;

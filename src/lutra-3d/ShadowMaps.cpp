@@ -10,20 +10,20 @@ namespace l3d
 {
 	/* Both sides of a triangle cast shadows, whatever the material is, so that nothing shines through an open mesh. The
 	   depth is clamped to keep what is between the sun and the area that the shadow map covers. */
-	static lgx::GraphicsPipeline create_pipeline(lgx::GraphicsContext& ctx, lgx::ShaderCode vs_code, lgx::ShaderCode ps_code)
+	static lgx::GraphicsPipelineInfo get_pipeline_info(lgx::ShaderCode vs_code, lgx::ShaderCode ps_code)
 	{
-		return lgx::GraphicsPipeline(ctx, {
+		return {
 			.vs_code = vs_code,
 			.ps_code = ps_code,
 			.ds_info = { .depth_enabled = true, .depth_clamp_enabled = true },
 			.color_formats = {},
 			.push_constant_size = sizeof(gpu::GeometryConstants),
-		});
+		};
 	}
 
-	ShadowMaps::ShadowMaps(lgx::GraphicsContext& ctx)
-		: pipeline(create_pipeline(ctx, ShadowMap_vs, ShadowMap_ps))
-		, cutout_pipeline(create_pipeline(ctx, ShadowMapCutout_vs, ShadowMapCutout_ps))
+	ShadowMaps::ShadowMaps(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
+		: pipeline(ctx, get_pipeline_info(ShadowMap_vs, ShadowMap_ps), pipeline_creation)
+		, cutout_pipeline(ctx, get_pipeline_info(ShadowMapCutout_vs, ShadowMapCutout_ps), pipeline_creation)
 	{
 		for (lgx::DepthStencilBuffer& shadow_map : shadow_maps)
 		{

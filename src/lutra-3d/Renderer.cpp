@@ -22,35 +22,35 @@ namespace l3d
 	static constexpr lgx::TextureFormat motion_format = lgx::TextureFormat::RG16Float;
 	static constexpr lgx::TextureFormat light_format = lgx::TextureFormat::RGBA16Float;
 
-	static lgx::GraphicsPipeline create_geometry_pipeline(lgx::GraphicsContext& ctx, bool is_cutout, bool is_double_sided)
+	static lgx::GraphicsPipelineInfo get_geometry_pipeline_info(const SurfaceType& type)
 	{
 		lgx::GraphicsPipelineInfo info{
 			.vs_code = Geometry_vs,
 			.ps_code = Geometry_ps,
 			.ds_info = { .depth_enabled = true },
-			.cull_back_faces = !is_double_sided,
+			.cull_back_faces = !type.is_double_sided,
 			.color_formats = { base_color_metallic_format, normal_roughness_occlusion_format, light_format, motion_format },
 			.push_constant_size = sizeof(gpu::GeometryConstants),
 		};
-		if (is_cutout)
+		if (type.is_cutout)
 		{
 			info.ps_code = GeometryCutout_ps;
 		}
-		return lgx::GraphicsPipeline(ctx, info);
+		return info;
 	}
 
-	Renderer::Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format)
+	Renderer::Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format, PipelineCreation pipeline_creation)
 		: culling_pipeline(ctx, {
 			.cs_code = Culling_cs,
 			.push_constant_size = sizeof(gpu::CullingConstants),
-		})
+		}, pipeline_creation)
 		, lighting_pipeline(ctx, {
 			.vs_code = Lighting_vs,
 			.ps_code = Lighting_ps,
 			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(gpu::LightingConstants),
-		})
+		}, pipeline_creation)
 		, local_light_pipeline(ctx, {
 			.vs_code = LocalLights_vs,
 			.ps_code = LocalLights_ps,
@@ -59,27 +59,27 @@ namespace l3d
 			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(gpu::LocalLightConstants),
-		})
+		}, pipeline_creation)
 		, tonemapping_pipeline(ctx, {
 			.vs_code = Tonemapping_vs,
 			.ps_code = Tonemapping_ps,
 			.color_formats = { target_format },
 			.push_constant_size = sizeof(gpu::TonemappingConstants),
-		})
+		}, pipeline_creation)
 		, is_target_srgb(target_format == lgx::TextureFormat::RGBA8Srgb)
 		, view_buffer(ctx, gpu::view_count * sizeof(gpu::View), lgx::BufferType::StorageBuffer)
 		, lighting_buffer(ctx, sizeof(gpu::LightingParameters), lgx::BufferType::StorageBuffer)
-		, shadow_maps(ctx)
-		, ambient_occlusion(ctx)
-		, temporal_antialiasing(ctx, light_format)
-		, bloom(ctx)
+		, shadow_maps(ctx, pipeline_creation)
+		, ambient_occlusion(ctx, pipeline_creation)
+		, temporal_antialiasing(ctx, light_format, pipeline_creation)
+		, bloom(ctx, pipeline_creation)
 	{
 		for (const bool is_cutout : { false, true })
 		{
 			for (const bool is_double_sided : { false, true })
 			{
 				const SurfaceType type{ .is_cutout = is_cutout, .is_double_sided = is_double_sided };
-				geometry_pipelines[type.Index()] = create_geometry_pipeline(ctx, is_cutout, is_double_sided);
+				geometry_pipelines[type.Index()] = LazyGraphicsPipeline(ctx, get_geometry_pipeline_info(type), pipeline_creation);
 			}
 		}
 
@@ -248,7 +248,7 @@ namespace l3d
 			.visible_instance_buffer = visible_instances.Index(),
 			.candidate_count = scene.draws.CandidateCount(),
 		};
-		cmd_buf.BindPipeline(culling_pipeline);
+		cmd_buf.BindPipeline(culling_pipeline.Get());
 		cmd_buf.PushConstants(&constants, sizeof(constants));
 		cmd_buf.Dispatch((scene.draws.CandidateCount() + gpu::culling_group_size - 1) / gpu::culling_group_size, 1, 1);
 
@@ -272,7 +272,7 @@ namespace l3d
 
 		for (const InstanceDraws::Range& range : scene.draws.Ranges())
 		{
-			cmd_buf.BindPipeline(view_index == gpu::camera_view ? geometry_pipelines[range.surface_type.Index()] : shadow_maps.GetPipeline(range.surface_type.is_cutout));
+			cmd_buf.BindPipeline(view_index == gpu::camera_view ? geometry_pipelines[range.surface_type.Index()].Get() : shadow_maps.GetPipeline(range.surface_type.is_cutout));
 			cmd_buf.PushConstants(&constants, sizeof(constants));
 			cmd_buf.DrawIndexedIndirect(scene.draws.Arguments(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
 		}
@@ -326,7 +326,7 @@ namespace l3d
 		};
 
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
-		DrawFullscreen(cmd_buf, lighting_pipeline, constants, light.DefaultView(), Width(), Height());
+		DrawFullscreen(cmd_buf, lighting_pipeline.Get(), constants, light.DefaultView(), Width(), Height());
 	}
 
 	void Renderer::RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene)
@@ -350,7 +350,7 @@ namespace l3d
 			.width = Width(),
 			.height = Height(),
 		});
-		cmd_buf.BindPipeline(local_light_pipeline);
+		cmd_buf.BindPipeline(local_light_pipeline.Get());
 		cmd_buf.PushConstants(&constants, sizeof(constants));
 		cmd_buf.Draw(gpu::light_shape_vertex_count, scene.light_count);
 		cmd_buf.EndRendering();
@@ -365,6 +365,6 @@ namespace l3d
 			.exposure = camera.exposure,
 			.is_target_srgb = is_target_srgb ? 1u : 0u,
 		};
-		DrawFullscreen(cmd_buf, tonemapping_pipeline, constants, target, Width(), Height());
+		DrawFullscreen(cmd_buf, tonemapping_pipeline.Get(), constants, target, Width(), Height());
 	}
 }
