@@ -2,6 +2,7 @@
 #include <lutra-3d/Camera.h>
 #include <lutra-3d/Scene.h>
 #include <lutra-3d/internal/AmbientOcclusion.h>
+#include <lutra-3d/internal/Bloom.h>
 #include <lutra-3d/internal/ShadowMaps.h>
 #include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-3d/internal/TemporalAntialiasing.h>
@@ -62,7 +63,7 @@ namespace l3d
 		void RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderSunAndSky(lgx::CommandBuffer& cmd_buf, const Sky& sky);
 		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);
-		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, float exposure, lgx::TextureView target);
+		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target);
 
 		lgx::ComputePipeline culling_pipeline{};
 
@@ -87,6 +88,7 @@ namespace l3d
 
 		/* Only has a history with temporal antialiasing */
 		TemporalAntialiasing temporal_antialiasing;
+		Bloom bloom;
 		Antialiasing antialiasing{ Antialiasing::None };
 	};
 }

@@ -17,6 +17,10 @@ namespace l3d
 		/* What the light is multiplied by before it is turned into colors for the screen */
 		float exposure{ 1.0f };
 
+		/* How much of the light the lens spreads around, from 0 to 1. It makes bright things glow, for which 0.05 is a good
+		   start. There is none by default, which saves time. */
+		float bloom{ 0.0f };
+
 		/* Rotates the camera towards a position, while keeping the horizon level */
 		void LookAt(const lma::vec3& target);
 	};

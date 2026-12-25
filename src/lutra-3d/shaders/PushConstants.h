@@ -152,9 +152,35 @@ namespace l3d::gpu
 		uint has_history;
 	};
 
+	struct BloomDownsampleConstants
+	{
+		uint source_texture;
+		uint source_mip;
+		uint target_image;
+
+		/* Whether the source is the image itself */
+		uint is_first;
+		float exposure;
+	};
+
+	struct BloomUpsampleConstants
+	{
+		uint source_texture;
+		uint source_mip;
+		uint target_image;
+
+		/* How much of the light in the target is replaced */
+		float blurrier_share;
+	};
+	static const uint bloom_group_size = 8;
+
 	struct TonemappingConstants
 	{
 		uint light_texture;
+
+		/* It is no_texture without bloom */
+		uint bloom_texture;
+		float bloom;
 		float exposure;
 		uint is_target_srgb;
 	};

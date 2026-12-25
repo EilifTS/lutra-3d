@@ -72,6 +72,7 @@ namespace l3d
 		, shadow_maps(ctx)
 		, ambient_occlusion(ctx)
 		, temporal_antialiasing(ctx, light_format)
+		, bloom(ctx)
 	{
 		for (const bool is_cutout : { false, true })
 		{
@@ -138,6 +139,7 @@ namespace l3d
 		motion = lgx::RenderTarget(ctx, width, height, motion_format);
 		light = lgx::RenderTarget(ctx, width, height, light_format);
 		ambient_occlusion.CreateRenderTargets(ctx, width, height);
+		bloom.CreateTexture(ctx, width, height);
 		CreateHistory(ctx, width, height);
 	}
 
@@ -177,7 +179,7 @@ namespace l3d
 			};
 			light_texture = temporal_antialiasing.Blend(cmd_buf, inputs, camera);
 		}
-		RenderTonemapped(cmd_buf, light_texture, camera.exposure, target);
+		RenderTonemapped(cmd_buf, light_texture, camera, target);
 	}
 
 	void Renderer::UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky, const gpu::Environment& environment)
@@ -354,11 +356,13 @@ namespace l3d
 		cmd_buf.EndRendering();
 	}
 
-	void Renderer::RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, float exposure, lgx::TextureView target)
+	void Renderer::RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target)
 	{
 		const gpu::TonemappingConstants constants{
 			.light_texture = light_texture,
-			.exposure = exposure,
+			.bloom_texture = camera.bloom > 0.0f ? bloom.Render(cmd_buf, light_texture, camera.exposure) : gpu::no_texture,
+			.bloom = camera.bloom,
+			.exposure = camera.exposure,
 			.is_target_srgb = is_target_srgb ? 1u : 0u,
 		};
 		DrawFullscreen(cmd_buf, tonemapping_pipeline, constants, target, Width(), Height());

@@ -71,7 +71,7 @@ int main()
 		const lma::vec3 light_position{ 7.0f * std::cos(seconds), 1.0f, 3.5f * std::sin(seconds) };
 		scene.SetLight(circling_light, l3d::PointLight{ .position = light_position, .intensity = { 12.0f, 5.0f, 1.0f }, .range = 8.0f });
 
-		l3d::Camera camera{ .position = { 5.0f * std::sin(0.2f * seconds), 5.5f, 14.0f }, .vertical_field_of_view = lma::Angle::FromDegrees(45.0f) };
+		l3d::Camera camera{ .position = { 5.0f * std::sin(0.2f * seconds), 5.5f, 14.0f }, .vertical_field_of_view = lma::Angle::FromDegrees(45.0f), .bloom = 0.05f };
 		camera.LookAt({ 0.0f, 1.2f, 0.0f });
 
 		lgx::CommandBuffer& cmd_buf = frame_manager.GetCurrentCommandBuffer();

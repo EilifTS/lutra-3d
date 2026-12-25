@@ -1,3 +1,4 @@
+#include "FiniteLight.hlsli"
 #include "FullscreenTriangle.hlsli"
 #include "PushConstants.h"
 #include <lutra-gfx/Bindless.hlsli>
@@ -34,9 +35,23 @@ float3 EncodeSrgb(float3 color)
     return select(color <= 0.0031308, dark, bright);
 }
 
+// The lens spreads some of the light, which then is missing where it came from
+float3 LoadLight(FullscreenVertex input)
+{
+    const float3 light = MakeFinite(lgx::textures_2d[constants.light_texture].Load(int3(input.position.xy, 0)).rgb);
+    if (constants.bloom_texture == no_texture)
+    {
+        return light;
+    }
+
+    uint2 size;
+    lgx::textures_2d[constants.light_texture].GetDimensions(size.x, size.y);
+    const float3 spread_light = lgx::textures_2d[constants.bloom_texture].SampleLevel(lgx::samplers[lgx::linear_clamp], input.position.xy / size, 0.0).rgb;
+    return lerp(light, spread_light, constants.bloom);
+}
+
 float4 PS(FullscreenVertex input) : SV_Target0
 {
-    const float3 light = lgx::textures_2d[constants.light_texture].Load(int3(input.position.xy, 0)).rgb;
-    const float3 color = CompressHighlights(light * constants.exposure);
+    const float3 color = CompressHighlights(LoadLight(input) * constants.exposure);
     return float4(constants.is_target_srgb != 0 ? color : EncodeSrgb(color), 1.0);
 }
