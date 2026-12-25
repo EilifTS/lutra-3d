@@ -13,6 +13,7 @@
 #include <lutra-3d/internal/RangeAllocator.h>
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
+#include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
 #include <lutra-gfx/Image.h>
@@ -206,6 +207,12 @@ namespace l3d
 
 		/* The skinned instances come first, in the order of the skinning, and then the meshes by their index */
 		std::vector<InstanceDraws::Mesh> drawn_meshes{};
+
+		/* Only used to group the instances, and kept to not allocate memory each time. The meshes and materials are looked
+		   up for every instance, which is much faster when only what is needed of them follows each other. */
+		std::vector<InstanceDraws::Instance> drawn_instances{};
+		std::vector<u8> is_skinned_by_mesh{};
+		std::vector<SurfaceType> surface_type_by_material{};
 		InstanceDraws draws;
 
 		GrowingBuffer light_buffer;

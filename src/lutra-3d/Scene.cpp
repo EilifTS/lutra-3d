@@ -580,8 +580,17 @@ namespace l3d
 	void Scene::GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		drawn_meshes.clear();
-		std::vector<InstanceDraws::Instance> drawn_instances{};
-		drawn_instances.reserve(instances.SlotCount());
+		drawn_instances.clear();
+
+		surface_type_by_material.assign(materials.SlotCount(), {});
+		for (u32 material_index = 0; material_index < materials.SlotCount(); material_index++)
+		{
+			const StoredMaterial* const material = materials.Find(material_index);
+			if (material != nullptr)
+			{
+				surface_type_by_material[material_index] = get_surface_type(material->material);
+			}
+		}
 
 		/* A skinned instance has vertices of its own, so it is drawn like a mesh that nothing else uses */
 		for (const Skinning::Instance& skinned_instance : skinning.Instances())
@@ -591,7 +600,7 @@ namespace l3d
 			drawn_instances.push_back({
 				.instance_index = skinned_instance.instance_index,
 				.mesh_index = static_cast<u32>(drawn_meshes.size()),
-				.surface_type = get_surface_type(materials.Get(instance.material).material),
+				.surface_type = surface_type_by_material[instance.material.index],
 			});
 			drawn_meshes.push_back({
 				.first_vertex = skinned_instance.first_vertex,
@@ -603,6 +612,7 @@ namespace l3d
 
 		const u32 skinned_instance_count = static_cast<u32>(drawn_meshes.size());
 		drawn_meshes.resize(size_t(skinned_instance_count) + meshes.SlotCount());
+		is_skinned_by_mesh.assign(meshes.SlotCount(), false);
 		for (u32 mesh_index = 0; mesh_index < meshes.SlotCount(); mesh_index++)
 		{
 			const StoredMesh* const mesh = meshes.Find(mesh_index);
@@ -614,13 +624,14 @@ namespace l3d
 					.index_count = mesh->index_count,
 					.box = mesh->box,
 				};
+				is_skinned_by_mesh[mesh_index] = mesh->is_skinned;
 			}
 		}
 
 		for (u32 instance_index = 0; instance_index < instances.SlotCount(); instance_index++)
 		{
 			const StoredInstance* const instance = instances.Find(instance_index);
-			if (instance == nullptr || meshes.Get(instance->mesh).is_skinned)
+			if (instance == nullptr || is_skinned_by_mesh[instance->mesh.index])
 			{
 				continue;
 			}
@@ -628,7 +639,7 @@ namespace l3d
 			drawn_instances.push_back({
 				.instance_index = instance_index,
 				.mesh_index = skinned_instance_count + instance->mesh.index,
-				.surface_type = get_surface_type(materials.Get(instance->material).material),
+				.surface_type = surface_type_by_material[instance->material.index],
 			});
 		}
 

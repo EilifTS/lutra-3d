@@ -23,51 +23,32 @@ namespace l3d
 		buffer.EndWrites(cmd_buf);
 	}
 
-	void InstanceDraws::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes, std::span<const Instance> instances)
+	static size_t get_group_index(const InstanceDraws::Instance& instance, size_t mesh_count)
 	{
 		/* Those with the same type of surface come after each other, to change the pipeline as little as possible */
-		std::vector<std::vector<u32>> instances_by_group(SurfaceType::count * meshes.size());
+		return instance.surface_type.Index() * mesh_count + instance.mesh_index;
+	}
+
+	void InstanceDraws::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes, std::span<const Instance> instances)
+	{
+		groups.assign(SurfaceType::count * meshes.size(), {});
 		for (const Instance& instance : instances)
 		{
-			instances_by_group[instance.surface_type.Index() * meshes.size() + instance.mesh_index].push_back(instance.instance_index);
+			groups[get_group_index(instance, meshes.size())].instance_count++;
 		}
 
-		ranges.clear();
-		mesh_index_by_draw.clear();
-		std::vector<gpu::Candidate> candidates{};
-		std::vector<lgx::DrawIndexedArguments> arguments{};
-		for (size_t group = 0; group < instances_by_group.size(); group++)
+		CreateDraws(meshes);
+
+		candidates.resize(instances.size());
+		for (const Instance& instance : instances)
 		{
-			const std::vector<u32>& instance_indices = instances_by_group[group];
-			if (instance_indices.empty())
-			{
-				continue;
-			}
-
-			const u32 draw_index = static_cast<u32>(arguments.size());
-			const u32 surface_type_index = static_cast<u32>(group / meshes.size());
-			if (ranges.empty() || ranges.back().surface_type.Index() != surface_type_index)
-			{
-				ranges.push_back({ .surface_type = SurfaceType::FromIndex(surface_type_index), .first_draw = draw_index });
-			}
-			ranges.back().draw_count++;
-
-			mesh_index_by_draw.push_back(static_cast<u32>(group % meshes.size()));
-			const Mesh& mesh = meshes[mesh_index_by_draw.back()];
-			arguments.push_back({
-				.index_count = mesh.index_count,
-				.first_index = mesh.first_index,
-				.vertex_offset = static_cast<s32>(mesh.first_vertex),
-				.first_instance = static_cast<u32>(candidates.size()),
-			});
-			for (const u32 instance_index : instance_indices)
-			{
-				candidates.push_back({ .instance_index = instance_index, .draw_index = draw_index });
-			}
+			Group& group = groups[get_group_index(instance, meshes.size())];
+			candidates[group.next_candidate] = { .instance_index = instance.instance_index, .draw_index = group.draw_index };
+			group.next_candidate++;
 		}
 
-		candidate_count = static_cast<u32>(candidates.size());
-		if (candidates.empty())
+		candidate_count = static_cast<u32>(instances.size());
+		if (instances.empty())
 		{
 			return;
 		}
@@ -79,10 +60,46 @@ namespace l3d
 		visible_instance_buffer.Reserve(ctx, candidates.size() * sizeof(u32));
 	}
 
+	/* Gives each group with instances a draw, and room for them after those of the groups before it */
+	void InstanceDraws::CreateDraws(std::span<const Mesh> meshes)
+	{
+		ranges.clear();
+		mesh_index_by_draw.clear();
+		arguments.clear();
+		u32 first_candidate = 0;
+		for (size_t group_index = 0; group_index < groups.size(); group_index++)
+		{
+			Group& group = groups[group_index];
+			if (group.instance_count == 0)
+			{
+				continue;
+			}
+
+			group.draw_index = static_cast<u32>(arguments.size());
+			group.next_candidate = first_candidate;
+
+			const u32 surface_type_index = static_cast<u32>(group_index / meshes.size());
+			if (ranges.empty() || ranges.back().surface_type.Index() != surface_type_index)
+			{
+				ranges.push_back({ .surface_type = SurfaceType::FromIndex(surface_type_index), .first_draw = group.draw_index });
+			}
+			ranges.back().draw_count++;
+
+			mesh_index_by_draw.push_back(static_cast<u32>(group_index % meshes.size()));
+			const Mesh& mesh = meshes[mesh_index_by_draw.back()];
+			arguments.push_back({
+				.index_count = mesh.index_count,
+				.first_index = mesh.first_index,
+				.vertex_offset = static_cast<s32>(mesh.first_vertex),
+				.first_instance = first_candidate,
+			});
+			first_candidate += group.instance_count;
+		}
+	}
+
 	void InstanceDraws::UploadBoxes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes)
 	{
-		std::vector<gpu::Box> boxes{};
-		boxes.reserve(mesh_index_by_draw.size());
+		boxes.clear();
 		for (const u32 mesh_index : mesh_index_by_draw)
 		{
 			boxes.push_back(meshes[mesh_index].box);

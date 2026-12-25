@@ -72,9 +72,27 @@ namespace l3d
 		u32 CountVisibleInstances(lgx::GraphicsContext& ctx);
 
 	private:
+		/* The instances of one mesh with one type of surface. Those without any have no draw. */
+		struct Group
+		{
+			u32 instance_count{};
+			u32 draw_index{};
+
+			/* Where its next instance goes in the candidates */
+			u32 next_candidate{};
+		};
+
+		void CreateDraws(std::span<const Mesh> meshes);
+
 		std::vector<Range> ranges{};
 		std::vector<u32> mesh_index_by_draw{};
 		u32 candidate_count{};
+
+		/* Only used during an upload, and kept to not allocate memory for each */
+		std::vector<Group> groups{};
+		std::vector<gpu::Candidate> candidates{};
+		std::vector<lgx::DrawIndexedArguments> arguments{};
+		std::vector<gpu::Box> boxes{};
 
 		GrowingBuffer candidate_buffer;
 		GrowingBuffer box_buffer;
