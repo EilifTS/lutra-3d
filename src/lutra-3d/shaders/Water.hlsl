@@ -56,7 +56,8 @@ Varyings VS(uint vertex_id : SV_VertexID, uint sector : SV_InstanceID)
     const float distance_between_vertices = angle_of_segment * length(float2(radius, camera_height));
 
     const float3 without_waves = float3(position.x, water.height_from_camera, position.y);
-    const float3 offset = GetWaveOffset(constants.wave_buffer, water.sideways_share, position, distance_between_vertices);
+    const bool has_waves = water.sideways_share > 0.0;
+    const float3 offset = has_waves ? GetWaveOffset(constants.wave_tile_buffer, water.sideways_share, position, distance_between_vertices) : 0.0;
 
     Varyings output;
     output.relative_position = without_waves + offset;
@@ -65,17 +66,38 @@ Varyings VS(uint vertex_id : SV_VertexID, uint sector : SV_InstanceID)
     return output;
 }
 
-Surface GetWaterSurface(WaterParameters water, WaveSurface waves, float3 to_viewer)
+WaveSurface GetSurfaceWithWaves(WaterParameters water, float2 position)
+{
+    if (water.sideways_share == 0.0)
+    {
+        WaveSurface flat;
+        flat.normal = float3(0.0, 1.0, 0.0);
+        flat.slope_variance = 0.0;
+        return flat;
+    }
+    return GetWaveSurface(constants.wave_tile_buffer, water.sideways_share, position);
+}
+
+// How much light from everywhere around is reflected to the viewer by waves of which some hide each other, from "Real-time
+// Realistic Ocean Lighting using Seamless Transitions from Geometry to BRDF" by Bruneton, Neyret and Holzschuch
+float GetReflectedShare(float slope_variance, float cosine_of_viewer)
+{
+    const float slope_along_view = sqrt(0.5 * slope_variance);
+    const float at_low_angles = pow(1.0 - cosine_of_viewer, 5.0 * exp(-2.69 * slope_along_view)) / (1.0 + 22.7 * pow(slope_along_view, 1.5));
+    return reflectance + (1.0 - reflectance) * at_low_angles;
+}
+
+Surface GetWaterSurface(float slope_variance, float3 normal, float3 to_viewer)
 {
     // Short waves are only in the normal, so it can point away from the viewer where the surface itself does not
     const float smallest_cosine = 0.02;
-    const float missing_cosine = max(smallest_cosine - dot(waves.normal, to_viewer), 0.0);
+    const float missing_cosine = max(smallest_cosine - dot(normal, to_viewer), 0.0);
 
     Surface surface;
-    surface.normal = normalize(waves.normal + missing_cosine * to_viewer);
+    surface.normal = normalize(normal + missing_cosine * to_viewer);
     surface.base_color = 0.0;
     surface.metallic = 0.0;
-    surface.roughness = min(pow(waves.slope_variance + water.unseen_slope_variance, 0.25), 1.0);
+    surface.roughness = min(pow(slope_variance, 0.25), 1.0);
     surface.dielectric_reflectance = reflectance;
     surface.occlusion = 1.0;
     surface.opacity = 0.0;
@@ -220,12 +242,13 @@ float3 GetLightFromBelow(LightingParameters lighting, WaterParameters water, Sur
     return light;
 }
 
-float2 GetMotionOfSurface(WaterParameters water, WaveSurface waves, float3 relative_position)
+float2 GetMotionOfSurface(WaterParameters water, float2 position_without_waves, float3 relative_position)
 {
     // Every wave has another speed, so what is seen of them is different in each image. Far away none are seen, and the
     // horizon would flicker without the last images.
-    const float smallest_visibility = 0.3;
-    if (water.have_waves_moved != 0 && waves.visibility > smallest_visibility)
+    const float largest_turn_of_seen_wave = 3.0;
+    const float turn_in_a_pixel = water.longest_moving_wave_number * length(float4(ddx(position_without_waves), ddy(position_without_waves)));
+    if (water.longest_moving_wave_number > 0.0 && turn_in_a_pixel < largest_turn_of_seen_wave)
     {
         return motion_from_outside_of_the_image;
     }
@@ -246,30 +269,29 @@ WaterPixel PS(Varyings input)
     // to somewhere else.
     const float largest_share_of_distance = 0.2;
     const bool is_near_horizon = length(fwidth(input.relative_position)) > largest_share_of_distance * length(input.relative_position);
-    if (water.have_waves_moved != 0 && !is_near_horizon)
+    if (water.longest_moving_wave_number > 0.0 && !is_near_horizon)
     {
         input.relative_position += water.jitter.x * ddx(input.relative_position) + water.jitter.y * ddy(input.relative_position);
         input.position_without_waves += water.jitter.x * ddx(input.position_without_waves) + water.jitter.y * ddy(input.position_without_waves);
     }
 
     const float3 to_viewer = -normalize(input.relative_position);
-    const WaveSurface waves = GetWaveSurface(constants.wave_buffer, water.sideways_share, input.position_without_waves);
-    const Surface surface = GetWaterSurface(water, waves, to_viewer);
+    const WaveSurface waves = GetSurfaceWithWaves(water, input.position_without_waves);
+    const float slope_variance = waves.slope_variance + water.unseen_slope_variance;
+    const Surface surface = GetWaterSurface(slope_variance, waves.normal, to_viewer);
 
     const float3 up = float3(0.0, 1.0, 0.0);
     const float sun_visibility = GetSunVisibility(constants.view_buffer, lighting, input.relative_position, up);
     const float3 camera_position = view_buffers[constants.view_buffer][camera_view].camera_position;
     float3 light = sun_visibility * ReflectDirectionalLight(surface, to_viewer, lighting.direction_to_sun, lighting.sun_illuminance);
-    const Skylight skylight = GetSkylight(lighting, surface, to_viewer);
-    light += ReflectSurroundings(surface, to_viewer, skylight.reflected, skylight.diffuse);
     light += ReflectLocalLights(constants.light_buffer, constants.light_count, surface, camera_position, input.relative_position, to_viewer);
 
-    const SpecularShares specular = GetSpecularShares(surface, to_viewer);
-    const float3 share_from_below = 1.0 - specular.single_bounce - specular.more_bounces;
-    light += share_from_below * GetLightFromBelow(lighting, water, surface, input.position.xy, input.relative_position, to_viewer, sun_visibility);
+    const float reflected_share = GetReflectedShare(slope_variance, saturate(dot(surface.normal, to_viewer)));
+    light += reflected_share * GetBlurredSky(lighting, GetMainReflection(surface, to_viewer), surface.roughness);
+    light += (1.0 - reflected_share) * GetLightFromBelow(lighting, water, surface, input.position.xy, input.relative_position, to_viewer, sun_visibility);
 
     WaterPixel output;
     output.light = float4(MakeFinite(light), 1.0);
-    output.motion = GetMotionOfSurface(water, waves, input.relative_position);
+    output.motion = GetMotionOfSurface(water, input.position_without_waves, input.relative_position);
     return output;
 }

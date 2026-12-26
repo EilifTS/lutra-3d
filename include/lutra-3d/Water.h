@@ -16,11 +16,17 @@ namespace l3d
 		/* Where the wind blows to along x and z, of any length. Most of the waves go in about this direction. */
 		lma::vec2 wind_direction{ 1.0f, 0.5f };
 
-		/* From the bottoms to the tops of the large waves. Zero makes the surface flat. */
+		/* In meters per second. It makes waves that are shorter than a fifth of wave_length, down to small ripples. A breeze has
+		   about 5 and a storm more than 20. Without wind there are only the large waves, which are smooth like the swell after a
+		   storm. The surface is flat if wave_height is zero too. */
+		float wind_speed{ 5.0f };
+
+		/* From the bottoms to the tops of the large waves, which can come from somewhere else than the wind here. Strong wind
+		   makes them a little higher if this is small. */
 		float wave_height{ 0.3f };
 
-		/* From one top to the next of the longest waves, which are also the highest and fastest. There are shorter ones too,
-		   down to less than a hundredth of it. More than a tenth of it is unusually high for waves. */
+		/* From one top to the next of the largest waves. More than a tenth of it is unusually high for waves. Unlike the other
+		   settings, a change of this makes all waves jump to other places. */
 		float wave_length{ 20.0f };
 
 		/* The share of each color that is lost per meter, for small amounts. This is why deep water is blue. */

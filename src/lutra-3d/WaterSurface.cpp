@@ -1,7 +1,4 @@
 #include <lutra-3d/internal/WaterSurface.h>
-#include <lutra-math/Angle.h>
-#include <algorithm>
-#include <array>
 #include <cmath>
 #include <vector>
 
@@ -32,6 +29,7 @@ namespace l3d
 			.color_formats = { light_format, motion_format },
 			.push_constant_size = sizeof(gpu::WaterConstants),
 		}, pipeline_creation)
+		, wave_tiles(ctx, pipeline_creation)
 	{
 	}
 
@@ -44,7 +42,8 @@ namespace l3d
 	void WaterSurface::Render(lgx::CommandBuffer& cmd_buf, const Water& water, const lma::vec3& camera_position, const Targets& targets, const Inputs& inputs)
 	{
 		CreateMissingResources(cmd_buf, targets.light.Width(), targets.light.Height());
-		UploadWater(cmd_buf, water, camera_position, inputs.jitter);
+		const WaveTiles::Totals waves = wave_tiles.Render(cmd_buf, water, camera_position);
+		UploadWater(cmd_buf, water, waves, camera_position, inputs.jitter);
 		CopyWhatIsBehind(cmd_buf, targets);
 		DrawSurface(cmd_buf, targets, inputs);
 		time_of_last_image = water.time;
@@ -83,7 +82,6 @@ namespace l3d
 			cmd_buf.Barrier(index_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::IndexRead);
 
 			water_buffer = lgx::Buffer(*ctx, sizeof(gpu::WaterParameters), lgx::BufferType::StorageBuffer);
-			wave_buffer = lgx::Buffer(*ctx, gpu::wave_count * sizeof(gpu::Wave), lgx::BufferType::StorageBuffer);
 		}
 
 		const bool has_render_targets = light_behind.internal != nullptr;
@@ -94,91 +92,30 @@ namespace l3d
 		}
 	}
 
-	/* Multiples of an irrational number are spread evenly from 0 to 1, without a pattern */
-	static double get_spread_share(u32 index, double irrational_number)
+	/* The water moves as far to the sides as it does up and down, which makes the tops of the waves sharp. With steep waves the
+	   surface would go through itself. */
+	static float get_sideways_share(float slope_variance)
 	{
-		const double multiple = (index + 1) * irrational_number;
-		return multiple - std::floor(multiple);
+		constexpr float largest_standard_deviation = 0.3f;
+		const float standard_deviation = std::sqrt(slope_variance);
+		return standard_deviation > largest_standard_deviation ? largest_standard_deviation / standard_deviation : 1.0f;
 	}
 
-	/* The last ones are the shortest. All of them are equally steep, as in the wind at sea. */
-	static std::array<gpu::Wave, gpu::wave_count> create_waves(const Water& water, const lma::vec3& camera_position)
+	void WaterSurface::UploadWater(lgx::CommandBuffer& cmd_buf, const Water& water, const WaveTiles::Totals& waves, const lma::vec3& camera_position, const lma::vec2& jitter)
 	{
-		constexpr double gravity = 9.81;
-		constexpr double shortest_length = 0.006;
-		constexpr float smallest_wave_length = 0.01f;
-		constexpr double full_turn = 2.0 * lma::pi;
-
-		std::array<gpu::Wave, gpu::wave_count> waves{};
-		const lma::vec2 wind = water.wind_direction / std::hypot(water.wind_direction.x(), water.wind_direction.y());
-		double sum_of_squares = 0.0;
-		for (u32 i = 0; i < gpu::wave_count; i++)
-		{
-			const double share = static_cast<double>(i) / (gpu::wave_count - 1);
-			const double wave_number = full_turn / (std::max(water.wave_length, smallest_wave_length) * std::pow(shortest_length, share));
-
-			/* The wind turns short waves more easily, so they go in more directions */
-			const double largest_turn = lma::Angle::FromDegrees(static_cast<float>(25.0 + 55.0 * share)).ToRadians();
-			const double turn = largest_turn * (2.0 * get_spread_share(i, 0.7548776662466927) - 1.0);
-			const double x = wave_number * (std::cos(turn) * wind.x() - std::sin(turn) * wind.y());
-			const double z = wave_number * (std::sin(turn) * wind.x() + std::cos(turn) * wind.y());
-
-			/* The shaders add this to positions relative to the camera, which stays exact far away from the origin and after a
-			   long time */
-			const double phase = x * camera_position.x() + z * camera_position.z() + full_turn * get_spread_share(i, 0.5698402909980532);
-			const double angular_speed = std::sqrt(gravity * wave_number);
-			waves[i] = {
-				.wave_vector = { static_cast<float>(x), static_cast<float>(z) },
-				.amplitude = static_cast<float>(1.0 / wave_number),
-				.phase = static_cast<float>(std::fmod(phase - angular_speed * water.time, full_turn)),
-			};
-			sum_of_squares += 1.0 / (wave_number * wave_number);
-		}
-
-		/* The height of the large waves at sea is close to four times the standard deviation of the height of the surface */
-		const float steepness = std::max(water.wave_height, 0.0f) / static_cast<float>(4.0 * std::sqrt(0.5 * sum_of_squares));
-		for (gpu::Wave& wave : waves)
-		{
-			wave.amplitude *= steepness;
-		}
-		return waves;
-	}
-
-	static gpu::WaterParameters create_parameters(const Water& water, const std::array<gpu::Wave, gpu::wave_count>& waves, const lma::vec3& camera_position, bool have_waves_moved, const lma::vec2& jitter)
-	{
-		const float steepness = waves[0].amplitude * std::hypot(waves[0].wave_vector.x(), waves[0].wave_vector.y());
-
-		/* The water moves as far to the sides as it does up and down, which makes the tops sharp. If all waves were at their
-		   top at once, the surface would go through itself with more than this. */
-		constexpr float largest_sum = 0.9f;
-		const float sum_of_steepness = steepness * gpu::wave_count;
-		const float sideways_share = sum_of_steepness > largest_sum ? largest_sum / sum_of_steepness : 1.0f;
-
-		/* As if there were half as many waves again that are even shorter */
-		const float slope_variance = 0.5f * gpu::wave_count * (0.5f * steepness * steepness);
-		return {
+		const bool has_waves = waves.longest_wave_number > 0.0f;
+		const gpu::WaterParameters parameters{
 			.absorption = water.absorption,
 			.height_from_camera = water.height - camera_position.y(),
 			.scattering = water.scattering,
-			.sideways_share = sideways_share,
-			.unseen_slope_variance = slope_variance,
-			.have_waves_moved = have_waves_moved ? 1u : 0u,
+			.sideways_share = has_waves ? get_sideways_share(waves.drawn_slope_variance) : 0.0f,
+			.unseen_slope_variance = waves.unseen_slope_variance,
+			.longest_moving_wave_number = time_of_last_image != water.time ? waves.longest_wave_number : 0.0f,
 			.jitter = jitter,
 		};
-	}
-
-	void WaterSurface::UploadWater(lgx::CommandBuffer& cmd_buf, const Water& water, const lma::vec3& camera_position, const lma::vec2& jitter)
-	{
-		const std::array<gpu::Wave, gpu::wave_count> waves = create_waves(water, camera_position);
-		const bool have_waves_moved = water.wave_height > 0.0f && time_of_last_image != water.time;
-		const gpu::WaterParameters parameters = create_parameters(water, waves, camera_position, have_waves_moved, jitter);
-
 		cmd_buf.Barrier(water_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::TransferDst);
-		cmd_buf.Barrier(wave_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::TransferDst);
 		cmd_buf.ScheduleUpload(&parameters, sizeof(parameters), water_buffer);
-		cmd_buf.ScheduleUpload(waves.data(), sizeof(waves), wave_buffer);
 		cmd_buf.Barrier(water_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
-		cmd_buf.Barrier(wave_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
 	}
 
 	void WaterSurface::CopyWhatIsBehind(lgx::CommandBuffer& cmd_buf, const Targets& targets)
@@ -212,7 +149,7 @@ namespace l3d
 			.light_buffer = inputs.light_buffer,
 			.light_count = inputs.light_count,
 			.water_buffer = water_buffer.Index(),
-			.wave_buffer = wave_buffer.Index(),
+			.wave_tile_buffer = wave_tiles.TileBufferIndex(),
 			.light_behind_texture = light_behind.Index(),
 			.depth_behind_texture = depth_behind.Index(),
 		};

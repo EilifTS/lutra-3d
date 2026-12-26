@@ -138,7 +138,7 @@ namespace l3d::gpu
 		uint light_buffer;
 		uint light_count;
 		uint water_buffer;
-		uint wave_buffer;
+		uint wave_tile_buffer;
 
 		/* Copies of the image without the water */
 		uint light_behind_texture;
@@ -151,6 +151,24 @@ namespace l3d::gpu
 	static const uint water_segments_per_sector = 16;
 	static const uint water_ring_count = 340;
 	static const uint water_index_count = 6 * water_ring_count * water_segments_per_sector;
+
+	struct WaveSpectrumConstants
+	{
+		uint wave_spectrum_buffer;
+		uint wave_tile_buffer;
+		uint transform_buffer;
+	};
+
+	struct WaveTransformConstants
+	{
+		uint transform_buffer;
+		uint tile;
+		uint offset_image;
+		uint slope_image;
+	};
+
+	/* The number of texels along each side of a tile, a power of two */
+	static const uint wave_tile_resolution = 128;
 
 	struct SkyWeightsConstants
 	{

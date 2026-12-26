@@ -1,6 +1,7 @@
 #pragma once
 #include <lutra-3d/Water.h>
 #include <lutra-3d/internal/LazyPipeline.h>
+#include <lutra-3d/internal/WaveTiles.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/DepthStencilBuffer.h>
@@ -45,7 +46,7 @@ namespace l3d
 	private:
 		/* Most scenes have no water, so what only the water needs is created when there is some */
 		void CreateMissingResources(lgx::CommandBuffer& cmd_buf, u32 width, u32 height);
-		void UploadWater(lgx::CommandBuffer& cmd_buf, const Water& water, const lma::vec3& camera_position, const lma::vec2& jitter);
+		void UploadWater(lgx::CommandBuffer& cmd_buf, const Water& water, const WaveTiles::Totals& waves, const lma::vec3& camera_position, const lma::vec2& jitter);
 		void CopyWhatIsBehind(lgx::CommandBuffer& cmd_buf, const Targets& targets);
 		void DrawSurface(lgx::CommandBuffer& cmd_buf, const Targets& targets, const Inputs& inputs);
 
@@ -53,10 +54,10 @@ namespace l3d
 		lgx::TextureFormat light_format{};
 		LazyGraphicsPipeline copy_pipeline{};
 		LazyGraphicsPipeline surface_pipeline{};
+		WaveTiles wave_tiles;
 
 		lgx::Buffer index_buffer{};
 		lgx::Buffer water_buffer{};
-		lgx::Buffer wave_buffer{};
 		lgx::RenderTarget light_behind{};
 		lgx::RenderTarget depth_behind{};
 

@@ -177,14 +177,18 @@ itself by every light in the scene, so many of them on top of each other take lo
 A scene can have water, such as a sea or lakes that are all at the same height:
 
 ```cpp
-scene.water = l3d::Water{ .height = 1.5f, .wind_direction = { 1.0f, 0.0f }, .wave_height = 0.5f, .wave_length = 25.0f };
+scene.water = l3d::Water{ .height = 1.5f, .wind_direction = { 1.0f, 0.0f }, .wind_speed = 5.0f, .wave_height = 0.5f, .wave_length = 25.0f };
 
 scene.water->time = seconds_since_the_start;
 ```
 
-It goes to the horizon in every direction, so the ground has to be above it where there is land. The waves only move when the
-program changes the `time`. How far one can see through the water, and its color, come from its `absorption` and `scattering`.
-Both use meters, and so do the speeds of the waves.
+The `wave_height` and `wave_length` are those of the large waves, and the `wind_speed` decides how high the short ones are,
+so there can be a calm swell, small ripples or a rough sea. The waves only move when the program changes the `time`. They
+repeat themselves after eight times the `wave_length`, which can be seen from high above.
+
+The water goes to the horizon in every direction, so the ground has to be above it where there is land. How far one can see
+through the water, and its color, come from its `absorption` and `scattering`. Both use meters, and so do the speeds of the
+wind and the waves.
 
 The water reflects the sky, the sun and the lights, but not other things in the scene. It can only be seen from above, and what
 is transparent below the surface is hidden by it. Like for transparent things, every light in the scene is looked at for each

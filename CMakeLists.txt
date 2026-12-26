@@ -63,6 +63,8 @@ lutra_gfx_compile_shader(${SHADER_DIR}/EnvironmentReflections.hlsl cs ${SHADER_D
 lutra_gfx_compile_shader(${SHADER_DIR}/InstanceUpdates.hlsl cs ${SHADER_DIR}/InstanceUpdates.cs.h ${SHADER_INCLUDES})
 lutra_gfx_compile_shader(${SHADER_DIR}/Skinning.hlsl cs ${SHADER_DIR}/Skinning.cs.h ${SHADER_INCLUDES})
 lutra_gfx_compile_shader(${SHADER_DIR}/SkyWeights.hlsl cs ${SHADER_DIR}/SkyWeights.cs.h ${SHADER_INCLUDES})
+lutra_gfx_compile_shader(${SHADER_DIR}/WaveSpectrum.hlsl cs ${SHADER_DIR}/WaveSpectrum.cs.h ${SHADER_INCLUDES})
+lutra_gfx_compile_shader(${SHADER_DIR}/WaveTransform.hlsl cs ${SHADER_DIR}/WaveTransform.cs.h ${SHADER_INCLUDES})
 
 # Loading of glTF files
 if (LUTRA_3D_ENABLE_GLTF)

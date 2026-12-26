@@ -231,28 +231,73 @@ namespace l3d::gpu
 		float height_from_camera;
 		float3 scattering;
 
-		/* How far the waves move the water to the sides, compared to up and down */
+		/* How far the waves move the water to the sides, compared to up and down. It is 0 if the water is flat. */
 		float sideways_share;
 
 		/* How much the slope varies because of waves that are too short to be drawn. It is the sum of that along x and z. */
 		float unseen_slope_variance;
 
-		/* Whether they were somewhere else in the last image */
-		uint have_waves_moved;
+		/* Of the longest waves, or 0 if they are where they were in the last image */
+		float longest_moving_wave_number;
 
 		/* How far the image is moved for the antialiasing, in pixels */
 		float2 jitter;
 	};
 
-	/* The height is amplitude * sin(dot(wave_vector, position) + phase), for the x and z of a position relative to the
-	   camera. The wave vector points to where the wave goes, and is 2 pi divided by the length of the wave. */
-	struct Wave
+	/* Waves of similar lengths, on a square that repeats itself forever */
+	struct WaveTile
 	{
-		float2 wave_vector;
-		float amplitude;
-		float phase;
+		/* Along x and z, as a share of the size */
+		float2 camera_position;
+
+		/* The side of the square, which every wave in it goes through a whole number of times */
+		float size;
+
+		/* The waves in it are at least as short as the first and longer than the second. A wave number is 2 pi divided by the
+		   length of the wave. */
+		float smallest_wave_number;
+		float largest_wave_number;
+
+		/* How far the water is moved along x, y and z */
+		uint offset_texture;
+
+		/* The slope along x and z, how much the water is spread out to the sides, and the square of the length of the slope */
+		uint slope_texture;
+		uint unused;
 	};
-	static const uint wave_count = 32;
+	static const uint wave_tile_count = 4;
+
+	/* How steep the waves of each length are. The large ones and those that the wind makes from them each have a variance of
+	   their slope that would be the same for every length, except that it fades out at both ends. It is for lengths that differ
+	   by a factor of e. */
+	struct WaveSpectrum
+	{
+		/* Of any length */
+		float2 wind_direction;
+
+		float large_wave_number;
+		float large_slope_variance;
+
+		/* Where the waves of the wind take over from the large ones */
+		float wind_wave_number;
+		float wind_slope_variance;
+
+		/* As a share of wave_repeat_time */
+		float time;
+		uint unused;
+	};
+
+	/* In seconds. After that all waves are where they were, so that shaders do not need the time itself, which gets too large
+	   for a float. */
+	static const float wave_repeat_time = 2048.0f;
+
+	/* A place in a tile between the two steps of its Fourier transform. Each complex number has two real ones in it. */
+	struct WaveTransformValues
+	{
+		float2 sideways_offset;
+		float2 height_and_spread;
+		float2 slope;
+	};
 
 #ifdef __cplusplus
 }

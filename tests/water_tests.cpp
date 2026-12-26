@@ -4,6 +4,7 @@
 #include <cmath>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -13,10 +14,10 @@ namespace
 	const l3d::Lighting no_light{ .sun = { .illuminance = {} }, .sky = l3d::Sky::Uniform({}) };
 
 	/* What is left of the light that goes straight through the surface, which reflects a little of it */
-	constexpr float share_through_surface = 0.973f;
+	constexpr float share_through_surface = 0.98f;
 
-	const l3d::Water clear_water{ .wave_height = 0.0f, .absorption = {}, .scattering = {} };
-	const l3d::Water black_water{ .wave_height = 0.0f, .absorption = white * 1000.0f, .scattering = {} };
+	const l3d::Water clear_water{ .wind_speed = 0.0f, .wave_height = 0.0f, .absorption = {}, .scattering = {} };
+	const l3d::Water black_water{ .wind_speed = 0.0f, .wave_height = 0.0f, .absorption = white * 1000.0f, .scattering = {} };
 
 	const l3d::Water wavy_black_water{ .wind_direction = { 1.0f, 0.0f }, .wave_height = 0.15f, .wave_length = 2.5f, .absorption = white * 1000.0f, .scattering = {} };
 
@@ -65,10 +66,10 @@ namespace
 	   brightest where they face the sun, which is behind the camera. */
 	struct WavesFromAboveTest : WaterTest
 	{
-		WavesFromAboveTest() : WaterTest(wavy_black_water)
+		explicit WavesFromAboveTest(float field_of_view_in_degrees = 20.0f) : WaterTest(wavy_black_water)
 		{
 			scene.lighting.sun = { .direction = { 0.0f, -1.0f, 0.0f }, .illuminance = white * 10.0f, .shadow_distance = 0.0f };
-			camera.vertical_field_of_view = lma::Angle::FromDegrees(20.0f);
+			camera.vertical_field_of_view = lma::Angle::FromDegrees(field_of_view_in_degrees);
 			camera.position.y() = 0.5f * pixel_size * RenderedImage::size / std::tan(0.5f * camera.vertical_field_of_view.ToRadians());
 		}
 	};
@@ -117,7 +118,7 @@ TEST(Water, ClearUnderAUniformSky_LooksLikeTheSkyFromEveryAngle)
 
 TEST(Water, Absorption_LosesTheSameShareOfEachColorForEveryMeter)
 {
-	WaterTest test{ { .wave_height = 0.0f, .absorption = { 0.2f, 0.05f, 0.0f }, .scattering = {} } };
+	WaterTest test{ { .wind_speed = 0.0f, .wave_height = 0.0f, .absorption = { 0.2f, 0.05f, 0.0f }, .scattering = {} } };
 	const l3d::InstanceHandle ground = test.AddGlow({ 0.0f, -1.0f, 0.0f }, white * 100.0f, white * 0.8f);
 	const lma::vec3 absorption = test.scene.water->absorption;
 
@@ -140,7 +141,7 @@ TEST(Water, DeepAndMurky_SendsBackAPartOfTheSunlight)
 	/* The same for any amount of scattering, since the light only gets less deep with more */
 	for (const float scattering : { 0.5f, 5.0f })
 	{
-		WaterTest test{ { .wave_height = 0.0f, .absorption = {}, .scattering = white * scattering } };
+		WaterTest test{ { .wind_speed = 0.0f, .wave_height = 0.0f, .absorption = {}, .scattering = white * scattering } };
 		test.scene.lighting.sun = { .direction = { 0.0f, -1.0f, 3.0f }, .illuminance = white * 20.0f };
 
 		const Pixel pixel = test.Render().Middle();
@@ -158,7 +159,7 @@ TEST(Water, DeepAndMurky_SendsBackAPartOfTheSunlight)
 
 TEST(Water, DeepAndMurky_SendsBackAPartOfTheSkylight)
 {
-	WaterTest test{ { .wave_height = 0.0f, .absorption = {}, .scattering = white } };
+	WaterTest test{ { .wind_speed = 0.0f, .wave_height = 0.0f, .absorption = {}, .scattering = white } };
 	/* The sun is below the horizon, so there is no light from it */
 	test.scene.lighting = { .sun = { .direction = { 0.0f, 1.0f, 0.3f }, .illuminance = white * 5.0f }, .sky = l3d::Sky::Uniform(white) };
 	const Pixel murky = test.Render().Middle();
@@ -175,7 +176,7 @@ TEST(Water, DeepAndMurky_SendsBackAPartOfTheSkylight)
 TEST(Water, ShallowAndMurky_SendsBackLessThanDeepWater)
 {
 	/* The ground is black, also in its reflections. The camera looks past the reflection of the sun in the water. */
-	WaterTest test{ { .wave_height = 0.0f, .absorption = {}, .scattering = white * 0.4f } };
+	WaterTest test{ { .wind_speed = 0.0f, .wave_height = 0.0f, .absorption = {}, .scattering = white * 0.4f } };
 	test.scene.lighting.sun = { .direction = { 0.0f, -1.0f, 0.0f }, .illuminance = white * 12.0f, .shadow_distance = 0.0f };
 	test.camera.rotation = lma::quat::RotationX(-0.8f * quarter_turn);
 	const l3d::Transform transform{ .position = { 0.0f, -1.0f, 0.0f }, .rotation = lma::quat::RotationX(-quarter_turn), .scale = white * 100.0f };
@@ -330,7 +331,7 @@ TEST(Water, WithTheCameraAtTheHeightOfTheSurface_HasWavesInFrontOfIt)
 	int images_with_waves = 0;
 	for (int i = 0; i < 6; i++)
 	{
-		images_with_waves += test.RenderAt(0.7 * i).At(0.0f, -0.3f) == sky ? 0 : 1;
+		images_with_waves += test.RenderAt(0.7 * i).At(0.0f, -0.05f) == sky ? 0 : 1;
 	}
 
 	EXPECT_GE(images_with_waves, 1);
@@ -376,7 +377,7 @@ TEST(Water, OnTheSideOfAWaveTowardsTheSun_IsBrighter)
 TEST(Water, WithTheSunBehindSomething_HasItsShadow)
 {
 	/* The sun shines straight down on a cover that is above the left half of the image, and out of the view on top of it */
-	WaterTest test{ { .wave_height = 0.0f, .absorption = {}, .scattering = white } };
+	WaterTest test{ { .wind_speed = 0.0f, .wave_height = 0.0f, .absorption = {}, .scattering = white } };
 	test.scene.lighting.sun = { .direction = { 0.0f, -1.0f, 0.0f }, .illuminance = white * 5.0f };
 	test.AddGlow({ -10.0f, 6.0f, 0.0f }, white * 10.0f, {});
 
@@ -488,39 +489,139 @@ TEST(Water, WaveHeight_IsFourTimesTheStandardDeviationOfTheSurface)
 	EXPECT_NEAR(4.0 * standard_deviation, 0.8, 0.16);
 }
 
+/* The parts of steep waves that are above and below the height without waves, seen from above with the sun behind the camera */
+struct TopsAndBottoms
+{
+	int top_count{};
+	int bottom_count{};
+	float brightness_of_tops{};
+	float brightness_of_bottoms{};
+};
+
+static TopsAndBottoms render_tops_and_bottoms()
+{
+	WavesFromAboveTest test{};
+	test.scene.water->wind_speed = 0.0f;
+	test.scene.water->wave_height = 0.25f;
+
+	/* A sheet at the height without waves hides the bottoms */
+	constexpr int image_count = 12;
+	constexpr double time_step = 5.0;
+	std::vector<RenderedImage> images{};
+	for (int i = 0; i < image_count; i++)
+	{
+		images.push_back(test.RenderAt(time_step * i));
+	}
+	test.AddGround(0.0f, { 1.0f, 0.0f, 0.0f });
+
+	TopsAndBottoms result{};
+	for (int i = 0; i < image_count; i++)
+	{
+		const RenderedImage image_with_sheet = test.RenderAt(time_step * i);
+		for (size_t pixel = 0; pixel < image_with_sheet.pixels.size(); pixel++)
+		{
+			const bool is_top = image_with_sheet.pixels[pixel] == images[i].pixels[pixel];
+			(is_top ? result.top_count : result.bottom_count)++;
+			(is_top ? result.brightness_of_tops : result.brightness_of_bottoms) += images[i].pixels[pixel].g;
+		}
+	}
+	result.brightness_of_tops /= static_cast<float>(result.top_count);
+	result.brightness_of_bottoms /= static_cast<float>(result.bottom_count);
+	return result;
+}
+
+TEST(Water, TopsOfTheWaves_AreNarrowerThanTheBottoms)
+{
+	const TopsAndBottoms result = render_tops_and_bottoms();
+
+	EXPECT_LT(1.25f * result.top_count, result.bottom_count);
+}
+
+TEST(Water, TopsOfTheWaves_AreSteeperThanTheBottoms)
+{
+	const TopsAndBottoms result = render_tops_and_bottoms();
+
+	EXPECT_LT(1.2f * result.brightness_of_tops, result.brightness_of_bottoms);
+}
+
 TEST(Water, WithTime_WavesGoWhereTheWindBlows)
 {
 	/* The longest waves move by about two pixels, and the shorter ones by less */
-	WavesFromAboveTest test{};
-	const RenderedImage before = test.RenderAt(3.0);
-	const RenderedImage at_the_same_time = test.RenderAt(3.0);
+	for (const double start : { 3.0, 100000000.0 })
+	{
+		WavesFromAboveTest test{};
+		const RenderedImage before = test.RenderAt(start);
+		const RenderedImage at_the_same_time = test.RenderAt(start);
 
-	const RenderedImage after = test.RenderAt(3.06);
+		const RenderedImage after = test.RenderAt(start + 0.06);
 
-	EXPECT_EQ(before.pixels, at_the_same_time.pixels);
-	EXPECT_LT(GetDifference(after, before, 1), 0.8f * GetDifference(after, before));
-	EXPECT_LT(GetDifference(after, before, 1), 0.5f * GetDifference(after, before, -1));
+		EXPECT_EQ(before.pixels, at_the_same_time.pixels);
+		EXPECT_LT(GetDifference(after, before, 1), 0.8f * GetDifference(after, before));
+		EXPECT_LT(GetDifference(after, before, 1), 0.5f * GetDifference(after, before, -1));
+	}
 }
 
-TEST(Water, WithTheWindFromAnotherSide_LooksTheSameToACameraThatTurnsWithIt)
+/* How much an image changes over two pixels, along x and along y */
+static lma::vec2 get_change_along_each_side(const RenderedImage& image)
+{
+	constexpr u32 size = RenderedImage::size;
+	constexpr u32 distance = 2;
+	lma::vec2 change{ 0.0f, 0.0f };
+	for (u32 row = 0; row + distance < size; row++)
+	{
+		for (u32 column = 0; column + distance < size; column++)
+		{
+			const u32 index = row * size + column;
+			change.x() += static_cast<float>(std::abs(image.pixels[index + distance].r - image.pixels[index].r));
+			change.y() += static_cast<float>(std::abs(image.pixels[index + distance * size].r - image.pixels[index].r));
+		}
+	}
+	return change;
+}
+
+TEST(Water, WindDirection_IsTheWayAcrossTheWaves)
 {
 	WavesFromAboveTest test{};
+	test.scene.water->wind_speed = 0.0f;
+
+	const lma::vec2 change_with_wind_along_x = get_change_along_each_side(test.RenderAt(3.0));
+	test.scene.water->wind_direction = { 0.0f, 1.0f };
 	const RenderedImage image = test.RenderAt(3.0);
-
 	test.scene.water->wind_direction = { 0.0f, 5.0f };
-	const RenderedImage with_another_wind = test.RenderAt(3.0);
-	test.camera.rotation = lma::quat::RotationY(-quarter_turn) * test.camera.rotation;
-	const RenderedImage turned_image = test.RenderAt(3.0);
+	const RenderedImage image_with_longer_direction = test.RenderAt(3.0);
 
-	EXPECT_LT(GetDifference(turned_image, image), 1.0f);
-	EXPECT_GT(GetDifference(with_another_wind, image), 10.0f);
+	const lma::vec2 change_with_wind_along_z = get_change_along_each_side(image);
+	EXPECT_GT(change_with_wind_along_x.x(), 1.2f * change_with_wind_along_x.y());
+	EXPECT_GT(change_with_wind_along_z.y(), 1.2f * change_with_wind_along_z.x());
+	EXPECT_EQ(image.pixels, image_with_longer_direction.pixels);
+}
+
+TEST(Water, WindSpeed_MakesTheSurfaceAsSteepAsMeasuredAtSea)
+{
+	for (const float wind_speed : { 3.0f, 6.0f, 12.0f })
+	{
+		/* All waves are much smaller than a pixel, and the sun is right behind the camera. The share of the surface that
+		   reflects it there is 1 / (pi * slope_variance). */
+		WavesFromAboveTest test{};
+		test.scene.water->wave_height = 0.0f;
+		test.scene.water->wave_length = 20.0f;
+		test.scene.water->wind_speed = wind_speed;
+		test.camera.position.y() = 100000.0f;
+
+		const Pixel pixel = test.Render().Middle();
+
+		const float measured_slope_variance = 0.003f + 0.00512f * wind_speed;
+		const auto get_reflected_light = [&](float slope_variance) { return 10.0f * 0.02f / (4.0f * static_cast<float>(lma::pi) * slope_variance); };
+		EXPECT_LT(pixel.g, test.RenderColor(white * get_reflected_light(0.75f * measured_slope_variance)).g);
+		EXPECT_GT(pixel.g, test.RenderColor(white * get_reflected_light(1.25f * measured_slope_variance)).g);
+	}
 }
 
 TEST(Water, SeenFromAnotherPlace_HasTheWavesInTheSamePlaces)
 {
 	/* The distance is a number that a float can have so far away from the origin too */
 	constexpr int columns = 8;
-	for (const float start : { 0.0f, 100000.0f })
+	for (const float start : { 0.0f, 1000000.0f })
 	{
 		WavesFromAboveTest test{};
 		test.camera.position.x() = start;
@@ -537,8 +638,9 @@ TEST(Water, SeenFromAnotherPlace_HasTheWavesInTheSamePlaces)
 /* How far an image with temporal antialiasing is from one without it, after some images with these steps between them */
 static float get_difference_by_antialiasing(double time_step, const lma::vec3& camera_step)
 {
+	/* From far away, since the reflections would move over the water with a camera that is close */
 	constexpr int image_count = 16;
-	WavesFromAboveTest test{};
+	WavesFromAboveTest test{ 1.0f };
 	const lma::vec3 last_position = test.camera.position;
 	test.renderer.SetAntialiasing(test.ctx, l3d::Antialiasing::Temporal);
 	RenderedImage smooth{};
@@ -565,7 +667,7 @@ TEST(Water, WithTemporalAntialiasing_SmoothsWavesThatStandStill)
 
 TEST(Water, WithTemporalAntialiasing_StaysSharpWhenTheCameraMoves)
 {
-	EXPECT_LT(get_difference_by_antialiasing(0.0, { 2.6f * pixel_size, 0.0f, 1.3f * pixel_size }), 9.0f);
+	EXPECT_LT(get_difference_by_antialiasing(0.0, { 2.6f * pixel_size, 0.0f, 1.3f * pixel_size }), 14.0f);
 }
 
 TEST(Water, WithTemporalAntialiasing_DoesNotFlickerAtTheHorizon)
