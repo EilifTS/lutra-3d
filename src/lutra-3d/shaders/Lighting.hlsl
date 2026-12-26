@@ -17,9 +17,9 @@ float3 AddBouncedLight(float visibility, float3 color)
     return clamp(((a * visibility + b) * visibility + c) * visibility, visibility, 1.0);
 }
 
-float3 ReflectSky(LightingParameters lighting, Surface surface, float3 to_viewer, float4 pixel_position)
+float3 ReflectSky(LightingParameters lighting, Surface surface, float3 relative_position, float3 to_viewer, float4 pixel_position)
 {
-    const Skylight skylight = GetSkylight(lighting, surface, to_viewer);
+    const Skylight skylight = GetSkylight(lighting, surface, relative_position, to_viewer);
     if (constants.occlusion_texture == no_texture)
     {
         return surface.occlusion * ReflectSurroundings(surface, to_viewer, skylight.reflected, skylight.diffuse);
@@ -55,6 +55,6 @@ float4 PS(FullscreenVertex input) : SV_Target0
     const Surface surface = LoadSurface(constants.textures, input.position);
     const float3 relative_position = ray * (lighting.near_plane / depth);
     const float3 sunlight = ReflectSun(constants.view_buffer, lighting, surface, relative_position, to_viewer);
-    const float3 skylight = ReflectSky(lighting, surface, to_viewer, input.position);
+    const float3 skylight = ReflectSky(lighting, surface, relative_position, to_viewer, input.position);
     return float4(MakeFinite(sunlight + skylight), 0.0);
 }

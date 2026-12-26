@@ -169,6 +169,18 @@ than the light itself, since the scene is drawn again for each light that has it
 six times for a point light or a spot light with an `outer_angle` above 60 degrees. So use them for the lights where they are
 seen the most.
 
+A scene can have fog, from a thin haze that shows how far away things are to a mist that lies on the ground:
+
+```cpp
+scene.fog = l3d::Fog{ .visibility = 700.0f, .thickness = 60.0f };
+scene.fog = l3d::Fog{ .visibility = 45.0f, .height = 1.0f, .thickness = 1.5f };
+```
+
+The `visibility` is how far one can see in it. It gets thinner above the `height`, faster the smaller the `thickness` is. Its
+light comes from the sky and the sun, with a glow around the sun, so it fits the time of day without other settings. The
+`color` makes it darker, as for smoke. The sun shines on things as strongly as without fog, so give it less `illuminance` for
+thick fog. Nothing casts shadows in the fog, and lamps do not light it. Setting `scene.fog` to `std::nullopt` removes it.
+
 Materials can let through what is behind them, by an `opacity` from 0 to 1 that is multiplied with the alpha of their base
 color texture:
 

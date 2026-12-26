@@ -33,11 +33,10 @@ Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
     return output;
 }
 
-float3 ReflectLight(Surface surface, float3 relative_position, float3 to_viewer)
+float3 ReflectLight(LightingParameters lighting, Surface surface, float3 relative_position, float3 to_viewer)
 {
-    const LightingParameters lighting = lighting_buffers[constants.lighting_buffer][0];
     const float3 sunlight = ReflectSun(constants.geometry.view_buffer, lighting, surface, relative_position, to_viewer);
-    const Skylight skylight = GetSkylight(lighting, surface, to_viewer);
+    const Skylight skylight = GetSkylight(lighting, surface, relative_position, to_viewer);
     const float3 camera_position = view_buffers[constants.geometry.view_buffer][constants.geometry.view_index].camera_position;
     const float3 lamplight = ReflectLocalLights(lighting, constants.light_buffer, constants.light_count, surface, camera_position, relative_position, to_viewer);
     const float3 reflected_skylight = surface.occlusion * ReflectSurroundings(surface, to_viewer, skylight.reflected, skylight.diffuse);
@@ -69,15 +68,17 @@ float4 PS(Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
         discard;
     }
 
+    const LightingParameters lighting = lighting_buffers[constants.lighting_buffer][0];
     const float3 to_viewer = -normalize(input.relative_position);
     const float opacity = material.opacity * sampled.alpha;
     if (material.is_glass != 0)
     {
         sampled.surface.opacity = opacity;
-        const float3 light = ReflectLight(sampled.surface, input.relative_position, to_viewer) + sampled.emissive;
-        return float4(MakeFinite(light), GetCoverageOfGlass(sampled.surface, to_viewer));
+        const float3 light = ReflectLight(lighting, sampled.surface, input.relative_position, to_viewer) + sampled.emissive;
+        const float coverage = GetCoverageOfGlass(sampled.surface, to_viewer);
+        return float4(AddFog(lighting, MakeFinite(light), coverage, input.relative_position), coverage);
     }
 
-    const float3 light = ReflectLight(sampled.surface, input.relative_position, to_viewer) + sampled.emissive;
-    return float4(opacity * MakeFinite(light), opacity);
+    const float3 light = ReflectLight(lighting, sampled.surface, input.relative_position, to_viewer) + sampled.emissive;
+    return float4(AddFog(lighting, opacity * MakeFinite(light), opacity, input.relative_position), opacity);
 }

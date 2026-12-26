@@ -35,7 +35,7 @@ namespace l3d
 		Temporal,
 	};
 
-	/* Draws scenes with deferred shading, and then the water and what is transparent in them. Without antialiasing it can be
+	/* Draws scenes with deferred shading, and then the water, the fog and what is transparent in them. Without antialiasing it can be
 	   used several times in a frame, for more scenes or cameras. */
 	class Renderer
 	{
@@ -90,6 +90,7 @@ namespace l3d
 		void RenderSunAndSky(lgx::CommandBuffer& cmd_buf, const Sky& sky);
 		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderWater(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
+		void RenderFog(lgx::CommandBuffer& cmd_buf, const Scene& scene);
 		void RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
 		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target);
 
@@ -99,6 +100,7 @@ namespace l3d
 		std::array<LazyGraphicsPipeline, SurfaceType::count> geometry_pipelines{};
 		LazyGraphicsPipeline lighting_pipeline{};
 		LazyGraphicsPipeline local_light_pipeline{};
+		LazyGraphicsPipeline fog_pipeline{};
 		LazyGraphicsPipeline transparent_back_pipeline{};
 		LazyGraphicsPipeline transparent_front_pipeline{};
 		LazyGraphicsPipeline tonemapping_pipeline{};

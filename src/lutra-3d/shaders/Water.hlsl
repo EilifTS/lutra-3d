@@ -287,7 +287,7 @@ WaterPixel PS(Varyings input)
     light += ReflectLocalLights(lighting, constants.light_buffer, constants.light_count, surface, camera_position, input.relative_position, to_viewer);
 
     const float reflected_share = GetReflectedShare(slope_variance, saturate(dot(surface.normal, to_viewer)));
-    light += reflected_share * GetBlurredSky(lighting, GetMainReflection(surface, to_viewer), surface.roughness);
+    light += reflected_share * GetBlurredSkyInFog(lighting, input.relative_position, GetMainReflection(surface, to_viewer), surface.roughness);
     light += (1.0 - reflected_share) * GetLightFromBelow(lighting, water, surface, input.position.xy, input.relative_position, to_viewer, sun_visibility);
 
     WaterPixel output;

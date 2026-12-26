@@ -1,8 +1,8 @@
 #ifndef LUTRA_3D_SURFACE_LIGHTING_HLSLI
 #define LUTRA_3D_SURFACE_LIGHTING_HLSLI
 #include "Brdf.hlsli"
+#include "Fog.hlsli"
 #include "LocalShadow.hlsli"
-#include "Sky.hlsli"
 #include "SunShadow.hlsli"
 
 // The light that a surface reflects to the viewer from each source. Positions are relative to the camera.
@@ -24,10 +24,10 @@ struct Skylight
 };
 
 // From a sky that nothing hides
-Skylight GetSkylight(LightingParameters lighting, Surface surface, float3 to_viewer)
+Skylight GetSkylight(LightingParameters lighting, Surface surface, float3 relative_position, float3 to_viewer)
 {
     Skylight skylight;
-    skylight.reflected = GetBlurredSky(lighting, GetMainReflection(surface, to_viewer), surface.roughness);
+    skylight.reflected = GetBlurredSkyInFog(lighting, relative_position, GetMainReflection(surface, to_viewer), surface.roughness);
     skylight.diffuse = GetDiffuseSkylight(lighting, surface.normal);
     return skylight;
 }

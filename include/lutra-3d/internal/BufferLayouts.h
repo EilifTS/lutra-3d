@@ -214,6 +214,19 @@ namespace l3d::gpu
 	static const uint roughest_reflections_size = 8;
 	static const uint diffuse_environment_size = 32;
 
+	struct Fog
+	{
+		float3 color;
+
+		/* The share of the light that is lost per unit of length where the fog is thickest. Zero without fog. */
+		float density;
+
+		/* Above where the fog starts to get thinner, and in units of its thickness */
+		float camera_height;
+		float inverse_thickness;
+		uint2 unused;
+	};
+
 	struct LightingParameters
 	{
 		/* The direction of a pixel is ray_forward + x * ray_right + y * ray_down, where x and y go from -1 to 1. It has the
@@ -233,6 +246,7 @@ namespace l3d::gpu
 		uint sky_weights_texture;
 		Sky sky;
 		Environment environment;
+		Fog fog;
 
 		/* The index and the width of a texel in the scene, for each shadow map */
 		uint4 shadow_maps;

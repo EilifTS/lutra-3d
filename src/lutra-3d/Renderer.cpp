@@ -1,9 +1,14 @@
 #include <lutra-3d/Renderer.h>
 #include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <optional>
 #include <span>
 
 #include "FullscreenTriangle.h"
 #include "shaders/Culling.cs.h"
+#include "shaders/Fog.ps.h"
+#include "shaders/Fog.vs.h"
 #include "shaders/Geometry.ps.h"
 #include "shaders/Geometry.vs.h"
 #include "shaders/GeometryCutout.ps.h"
@@ -83,6 +88,13 @@ namespace l3d
 			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(gpu::LocalLightConstants),
+		}, pipeline_creation)
+		, fog_pipeline(ctx, {
+			.vs_code = Fog_vs,
+			.ps_code = Fog_ps,
+			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
+			.color_formats = { light_format },
+			.push_constant_size = sizeof(gpu::FogConstants),
 		}, pipeline_creation)
 		, transparent_back_pipeline(ctx, get_transparent_pipeline_info(true), pipeline_creation)
 		, transparent_front_pipeline(ctx, get_transparent_pipeline_info(false), pipeline_creation)
@@ -182,6 +194,7 @@ namespace l3d
 		RenderSunAndSky(cmd_buf, scene.lighting.sky);
 		RenderLocalLights(cmd_buf, scene);
 		RenderWater(cmd_buf, scene, camera.position);
+		RenderFog(cmd_buf, scene);
 		RenderTransparent(cmd_buf, scene, camera.position);
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 
@@ -198,6 +211,23 @@ namespace l3d
 			light_texture = temporal_antialiasing.Blend(cmd_buf, inputs, camera);
 		}
 		RenderTonemapped(cmd_buf, light_texture, camera, target);
+	}
+
+	static gpu::Fog create_gpu_fog(const std::optional<Fog>& fog, const lma::vec3& camera_position)
+	{
+		if (!fog)
+		{
+			return {};
+		}
+
+		assert(fog->visibility > 0.0f && fog->thickness > 0.0f);
+		constexpr float light_left_at_visibility = 0.02f;
+		return {
+			.color = fog->color,
+			.density = -std::log(light_left_at_visibility) / fog->visibility,
+			.camera_height = (camera_position.y() - fog->height) / fog->thickness,
+			.inverse_thickness = 1.0f / fog->thickness,
+		};
 	}
 
 	void Renderer::UploadViews(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera)
@@ -223,6 +253,7 @@ namespace l3d
 			.sky_weights_texture = sky_weights.Index(),
 			.sky = { .zenith = sky.zenith, .horizon = sky.horizon, .ground = sky.ground },
 			.environment = scene.CreateGpuEnvironment(),
+			.fog = create_gpu_fog(scene.fog, camera.position),
 			.shadow_maps = shadow_maps.GetIndices(),
 			.shadow_texel_sizes = cascades.texel_sizes,
 		};
@@ -473,6 +504,21 @@ namespace l3d
 			.jitter = temporal_antialiasing.GetJitter(),
 		};
 		water_surface.Render(cmd_buf, *scene.water, camera_position, targets, inputs);
+	}
+
+	void Renderer::RenderFog(lgx::CommandBuffer& cmd_buf, const Scene& scene)
+	{
+		if (!scene.fog)
+		{
+			return;
+		}
+
+		const gpu::FogConstants constants{
+			.textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth),
+			.lighting_buffer = lighting_buffer.Index(),
+		};
+		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
+		DrawFullscreen(cmd_buf, fog_pipeline.Get(), constants, light.DefaultView(), Width(), Height());
 	}
 
 	void Renderer::RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position)

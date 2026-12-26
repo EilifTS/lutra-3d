@@ -1,4 +1,5 @@
 #pragma once
+#include <lutra-3d/Fog.h>
 #include <lutra-3d/Handle.h>
 #include <lutra-3d/JointWeights.h>
 #include <lutra-3d/Lighting.h>
@@ -129,6 +130,7 @@ namespace l3d
 		/* Used by the next Render, without an upload */
 		Lighting lighting{};
 		std::optional<Water> water{};
+		std::optional<Fog> fog{};
 
 	private:
 		friend class Renderer;

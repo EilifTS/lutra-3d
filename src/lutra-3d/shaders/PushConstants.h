@@ -227,6 +227,12 @@ namespace l3d::gpu
 	};
 	static const uint bloom_group_size = 8;
 
+	struct FogConstants
+	{
+		GeometryTextures textures;
+		uint lighting_buffer;
+	};
+
 	struct TonemappingConstants
 	{
 		uint light_texture;
