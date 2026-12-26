@@ -475,7 +475,7 @@ namespace l3d
 			}
 		}
 
-		are_particles_outdated = !particles.empty() || !values.empty();
+		are_particles_outdated = are_particles_outdated || !particles.empty() || !values.empty();
 		particles.assign(values.begin(), values.end());
 	}
 

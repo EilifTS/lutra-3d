@@ -393,6 +393,18 @@ TEST(Particles, SetParticles_ReplacesTheLastOnes)
 	EXPECT_EQ(none.At(0.5f, 0.0f), black);
 }
 
+TEST(Particles, SetParticles_ToNoneTwiceBeforeAnUpload_RemovesThem)
+{
+	ParticleTest test{};
+	const Pixel with_particle = test.RenderParticles({ { .position = { 0.0f, 0.0f, -2.0f }, .emissive = white } }).Middle();
+
+	test.scene.SetParticles({});
+	test.scene.SetParticles({});
+
+	EXPECT_NE(with_particle, black);
+	EXPECT_EQ(test.Render().Middle(), black);
+}
+
 TEST(Particles, OfTwoCamerasInOneCommandBuffer_AreSortedForEach)
 {
 	ParticleTest test{};
