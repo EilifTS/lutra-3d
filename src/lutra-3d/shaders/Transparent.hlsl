@@ -33,30 +33,15 @@ Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
     return output;
 }
 
-float3 ReflectLocalLights(Surface surface, float3 relative_position, float3 to_viewer)
-{
-    const float3 camera_position = view_buffers[constants.geometry.view_buffer][constants.geometry.view_index].camera_position;
-    float3 reflected = 0.0;
-    for (uint i = 0; i < constants.light_count; i++)
-    {
-        const LocalLight light = light_buffers[constants.light_buffer][i];
-        float3 direction_from_light;
-        const float3 illuminance = GetLocalLight(light, relative_position - (light.position - camera_position), direction_from_light);
-        if (any(illuminance > 0.0))
-        {
-            reflected += ReflectDirectionalLight(surface, to_viewer, -direction_from_light, illuminance);
-        }
-    }
-    return reflected;
-}
-
 float3 ReflectLight(Surface surface, float3 relative_position, float3 to_viewer)
 {
     const LightingParameters lighting = lighting_buffers[constants.lighting_buffer][0];
     const float3 sunlight = ReflectSun(constants.geometry.view_buffer, lighting, surface, relative_position, to_viewer);
     const Skylight skylight = GetSkylight(lighting, surface, to_viewer);
+    const float3 camera_position = view_buffers[constants.geometry.view_buffer][constants.geometry.view_index].camera_position;
+    const float3 lamplight = ReflectLocalLights(constants.light_buffer, constants.light_count, surface, camera_position, relative_position, to_viewer);
     const float3 reflected_skylight = surface.occlusion * ReflectSurroundings(surface, to_viewer, skylight.reflected, skylight.diffuse);
-    return sunlight + reflected_skylight + ReflectLocalLights(surface, relative_position, to_viewer);
+    return sunlight + reflected_skylight + lamplight;
 }
 
 // How much of what is behind glass is hidden, by its color and by what is reflected instead

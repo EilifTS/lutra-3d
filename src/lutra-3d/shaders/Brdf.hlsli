@@ -3,12 +3,18 @@
 
 static const float pi = 3.14159265;
 
+// Of most things that are not metals
+static const float usual_reflectance = 0.04;
+
 struct Surface
 {
     float3 normal;
     float3 base_color;
     float metallic;
     float roughness;
+
+    // What is reflected when looking straight at it, unless it is a metal
+    float dielectric_reflectance;
 
     // How much of the light from the surroundings reaches it
     float occlusion;
@@ -25,8 +31,7 @@ float3 DiffuseColor(Surface surface)
 // What is reflected when looking straight at the surface
 float3 SpecularColor(Surface surface)
 {
-    const float dielectric_reflectance = 0.04;
-    return lerp(dielectric_reflectance, surface.base_color, surface.metallic);
+    return lerp(surface.dielectric_reflectance, surface.base_color, surface.metallic);
 }
 
 // The light that is reflected to the viewer from a light in one direction, with the GGX distribution, height correlated

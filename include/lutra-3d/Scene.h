@@ -7,6 +7,7 @@
 #include <lutra-3d/Texture.h>
 #include <lutra-3d/Transform.h>
 #include <lutra-3d/Vertex.h>
+#include <lutra-3d/Water.h>
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/EnvironmentFilter.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
@@ -24,6 +25,7 @@
 #include <lutra-gfx/Texture.h>
 #include <lutra-math/Matrix.h>
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -125,6 +127,7 @@ namespace l3d
 
 		/* Used by the next Render, without an upload */
 		Lighting lighting{};
+		std::optional<Water> water{};
 
 	private:
 		friend class Renderer;

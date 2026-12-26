@@ -125,6 +125,33 @@ namespace l3d::gpu
 	static const uint light_shape_side_count = 12;
 	static const uint light_shape_vertex_count = 6 * light_shape_ring_count * light_shape_side_count;
 
+	struct WaterBackgroundConstants
+	{
+		uint light_texture;
+		uint depth_texture;
+	};
+
+	struct WaterConstants
+	{
+		uint view_buffer;
+		uint lighting_buffer;
+		uint light_buffer;
+		uint light_count;
+		uint water_buffer;
+		uint wave_buffer;
+
+		/* Copies of the image without the water */
+		uint light_behind_texture;
+		uint depth_behind_texture;
+	};
+
+	/* The surface consists of rings around the camera with squares between them, and is drawn in equal sectors. The rings go
+	   to a few thousand times the height of the camera, and the last one is at the horizon. */
+	static const uint water_sector_count = 16;
+	static const uint water_segments_per_sector = 16;
+	static const uint water_ring_count = 340;
+	static const uint water_index_count = 6 * water_ring_count * water_segments_per_sector;
+
 	struct SkyWeightsConstants
 	{
 		uint sky_weights_image;

@@ -7,7 +7,7 @@ FetchContent_Declare(GTest
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(GTest)
 
-add_executable(tests ambient_occlusion_tests.cpp antialiasing_tests.cpp bloom_tests.cpp camera_tests.cpp culling_tests.cpp environment_tests.cpp instance_transforms_tests.cpp light_tests.cpp material_tests.cpp range_allocator_tests.cpp renderer_tests.cpp scene_tests.cpp shader_layout_tests.cpp shadow_tests.cpp skinning_tests.cpp sky_tests.cpp transform_tests.cpp transparency_tests.cpp)
+add_executable(tests ambient_occlusion_tests.cpp antialiasing_tests.cpp bloom_tests.cpp camera_tests.cpp culling_tests.cpp environment_tests.cpp instance_transforms_tests.cpp light_tests.cpp material_tests.cpp range_allocator_tests.cpp renderer_tests.cpp scene_tests.cpp shader_layout_tests.cpp shadow_tests.cpp skinning_tests.cpp sky_tests.cpp transform_tests.cpp transparency_tests.cpp water_tests.cpp)
 target_link_libraries(tests lutra-3d GTest::gtest GTest::gtest_main)
 target_compile_definitions(tests PRIVATE SHADER_DIR="${SHADER_DIR}")
 if (LUTRA_3D_ENABLE_GLTF)
@@ -62,7 +62,10 @@ set(TESTS_OF_EVERY_SHADER_RESOURCE
     Transparency.OfASkinnedInstance_FollowsThePose
     Transparency.OfMoreThanFitInTheFirstBuffers_DrawsEach
     Transparency.SeveralBehindEachOther_AreDrawnFromBackToFront_ForEachCamera
-    Transparency/SurfaceWithTransparency.WithFullOpacity_LooksLikeOneWithout/Glossy)
+    Transparency/SurfaceWithTransparency.WithFullOpacity_LooksLikeOneWithout/Glossy
+    Water.AfterResize_LooksLikeWithoutIt
+    Water.AtAnAngle_BendsTheLight
+    Water.WithLamps_ReflectsEachWhereItIs)
 list(JOIN TESTS_OF_EVERY_SHADER_RESOURCE ":" TESTS_OF_EVERY_SHADER_RESOURCE)
 
 # Tests that run at the same time can corrupt the cache of the validation layer, which makes every test after that fail

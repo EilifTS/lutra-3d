@@ -54,4 +54,21 @@ float3 GetLocalLight(LocalLight light, float3 position_from_light, out float3 di
     return GetIlluminance(light, distance, direction_from_light);
 }
 
+// From every light in the scene, for what is drawn after the lights
+float3 ReflectLocalLights(uint light_buffer, uint light_count, Surface surface, float3 camera_position, float3 relative_position, float3 to_viewer)
+{
+    float3 reflected = 0.0;
+    for (uint i = 0; i < light_count; i++)
+    {
+        const LocalLight light = light_buffers[light_buffer][i];
+        float3 direction_from_light;
+        const float3 illuminance = GetLocalLight(light, relative_position - (light.position - camera_position), direction_from_light);
+        if (any(illuminance > 0.0))
+        {
+            reflected += ReflectDirectionalLight(surface, to_viewer, -direction_from_light, illuminance);
+        }
+    }
+    return reflected;
+}
+
 #endif

@@ -9,6 +9,7 @@
 #include <lutra-3d/internal/ShadowMaps.h>
 #include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-3d/internal/TemporalAntialiasing.h>
+#include <lutra-3d/internal/WaterSurface.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/CommonStructs.h>
@@ -34,8 +35,8 @@ namespace l3d
 		Temporal,
 	};
 
-	/* Draws scenes with deferred shading, and then what is transparent in them. Without antialiasing it can be used several
-	   times in a frame, for more scenes or cameras. */
+	/* Draws scenes with deferred shading, and then the water and what is transparent in them. Without antialiasing it can be
+	   used several times in a frame, for more scenes or cameras. */
 	class Renderer
 	{
 	public:
@@ -70,6 +71,7 @@ namespace l3d
 		void RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderSunAndSky(lgx::CommandBuffer& cmd_buf, const Sky& sky);
 		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);
+		void RenderWater(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
 		void RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
 		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target);
 
@@ -95,6 +97,7 @@ namespace l3d
 
 		ShadowMaps shadow_maps;
 		AmbientOcclusion ambient_occlusion;
+		WaterSurface water_surface;
 
 		/* Only has a history with temporal antialiasing */
 		TemporalAntialiasing temporal_antialiasing;

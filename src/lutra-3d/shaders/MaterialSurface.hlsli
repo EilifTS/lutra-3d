@@ -59,6 +59,7 @@ MaterialSurface SampleMaterial(Material material, float3 mesh_normal, float3 rel
     sampled.surface.metallic = material.metallic * metallic_roughness.b;
     sampled.surface.roughness = material.roughness * metallic_roughness.g;
     sampled.surface.occlusion = lerp(1.0, occlusion, material.occlusion_strength);
+    sampled.surface.dielectric_reflectance = usual_reflectance;
     sampled.surface.opacity = 1.0;
     sampled.emissive = material.emissive * emissive;
     sampled.alpha = base_color.a;

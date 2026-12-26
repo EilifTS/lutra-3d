@@ -96,6 +96,7 @@ namespace l3d
 		, lighting_buffer(ctx, sizeof(gpu::LightingParameters), lgx::BufferType::StorageBuffer)
 		, shadow_maps(ctx, pipeline_creation)
 		, ambient_occlusion(ctx, pipeline_creation)
+		, water_surface(ctx, light_format, motion_format, pipeline_creation)
 		, temporal_antialiasing(ctx, light_format, pipeline_creation)
 		, bloom(ctx, pipeline_creation)
 	{
@@ -164,6 +165,7 @@ namespace l3d
 		motion = lgx::RenderTarget(ctx, width, height, motion_format);
 		light = lgx::RenderTarget(ctx, width, height, light_format);
 		ambient_occlusion.CreateRenderTargets(ctx, width, height);
+		water_surface.RemoveRenderTargets();
 		bloom.CreateTexture(ctx, width, height);
 		CreateHistory(ctx, width, height);
 	}
@@ -190,6 +192,7 @@ namespace l3d
 		RenderGeometry(cmd_buf, scene);
 		RenderSunAndSky(cmd_buf, scene.lighting.sky);
 		RenderLocalLights(cmd_buf, scene);
+		RenderWater(cmd_buf, scene, camera.position);
 		RenderTransparent(cmd_buf, scene, camera.position);
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 
@@ -385,6 +388,24 @@ namespace l3d
 		cmd_buf.PushConstants(&constants, sizeof(constants));
 		cmd_buf.Draw(gpu::light_shape_vertex_count, scene.light_count);
 		cmd_buf.EndRendering();
+	}
+
+	void Renderer::RenderWater(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position)
+	{
+		if (!scene.water)
+		{
+			return;
+		}
+
+		const WaterSurface::Targets targets{ .light = light, .motion = motion, .depth = depth };
+		const WaterSurface::Inputs inputs{
+			.view_buffer = view_buffer.Index(),
+			.lighting_buffer = lighting_buffer.Index(),
+			.light_buffer = scene.light_buffer.Current().Index(),
+			.light_count = scene.light_count,
+			.jitter = temporal_antialiasing.GetJitter(),
+		};
+		water_surface.Render(cmd_buf, *scene.water, camera_position, targets, inputs);
 	}
 
 	void Renderer::RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position)

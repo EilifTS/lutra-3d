@@ -29,6 +29,7 @@ Surface LoadSurface(GeometryTextures textures, float4 pixel_position)
     surface.metallic = base_color_metallic.a;
     surface.roughness = normal_roughness_occlusion.z;
     surface.occlusion = normal_roughness_occlusion.w;
+    surface.dielectric_reflectance = usual_reflectance;
     surface.opacity = 1.0;
     return surface;
 }

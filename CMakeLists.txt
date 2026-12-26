@@ -47,7 +47,7 @@ target_link_libraries(lutra-3d PUBLIC lutra-math)
 # Shaders
 set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/lutra-3d/shaders)
 set(SHADER_INCLUDES -I ${CMAKE_CURRENT_SOURCE_DIR}/include)
-foreach(SHADER AmbientOcclusion AmbientOcclusionBlur Geometry Lighting LocalLights ShadowMap TemporalAntialiasing Tonemapping Transparent)
+foreach(SHADER AmbientOcclusion AmbientOcclusionBlur Geometry Lighting LocalLights ShadowMap TemporalAntialiasing Tonemapping Transparent Water WaterBackground)
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl vs ${SHADER_DIR}/${SHADER}.vs.h ${SHADER_INCLUDES})
     lutra_gfx_compile_shader(${SHADER_DIR}/${SHADER}.hlsl ps ${SHADER_DIR}/${SHADER}.ps.h ${SHADER_INCLUDES})
 endforeach()

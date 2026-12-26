@@ -222,6 +222,38 @@ namespace l3d::gpu
 		float4 shadow_texel_sizes;
 	};
 
+	struct WaterParameters
+	{
+		/* Per unit of length */
+		float3 absorption;
+
+		/* Of the surface without waves */
+		float height_from_camera;
+		float3 scattering;
+
+		/* How far the waves move the water to the sides, compared to up and down */
+		float sideways_share;
+
+		/* How much the slope varies because of waves that are too short to be drawn. It is the sum of that along x and z. */
+		float unseen_slope_variance;
+
+		/* Whether they were somewhere else in the last image */
+		uint have_waves_moved;
+
+		/* How far the image is moved for the antialiasing, in pixels */
+		float2 jitter;
+	};
+
+	/* The height is amplitude * sin(dot(wave_vector, position) + phase), for the x and z of a position relative to the
+	   camera. The wave vector points to where the wave goes, and is 2 pi divided by the length of the wave. */
+	struct Wave
+	{
+		float2 wave_vector;
+		float amplitude;
+		float phase;
+	};
+	static const uint wave_count = 32;
+
 #ifdef __cplusplus
 }
 #endif
