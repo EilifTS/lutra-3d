@@ -1,5 +1,6 @@
 #include <lutra-3d/Scene.h>
 #include <lutra-3d/internal/BoxAround.h>
+#include <lutra-3d/internal/FatalError.h>
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -32,7 +33,7 @@ namespace l3d
 
 	TextureHandle Scene::AddTexture(lgx::Image image, TextureContent content, TextureWrap wrap)
 	{
-		assert(image.Width() > 0 && image.Height() > 0);
+		Require(image.Width() > 0 && image.Height() > 0, "The image of a texture is empty");
 
 		const TextureHandle handle = textures.Add({ .wrap = wrap });
 		pending_textures.push_back({ .texture = handle, .image = std::move(image), .content = content });
@@ -62,8 +63,8 @@ namespace l3d
 
 	MeshHandle Scene::AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices)
 	{
-		assert(!indices.empty() && indices.size() % 3 == 0);
-		assert(std::ranges::all_of(indices, [&](u32 index) { return index < vertices.size(); }));
+		Require(!indices.empty() && indices.size() % 3 == 0, "The indices of a mesh do not make up triangles");
+		Require(std::ranges::max(indices) < vertices.size(), "A mesh has an index without a vertex");
 
 		MeshUpload upload{};
 		BoxAround box_around{};
@@ -170,10 +171,16 @@ namespace l3d
 		return handles;
 	}
 
+	template <typename LightType>
+	static void require_valid_reach(const LightType& light)
+	{
+		Require(light.range > 0.0f, "The range of a light has to be more than 0");
+		Require(!light.casts_shadows || (light.shadow_start > 0.0f && light.shadow_start < light.range), "The shadows of a light have to start between it and its range");
+	}
+
 	gpu::LocalLight Scene::CreateGpuLight(const PointLight& light)
 	{
-		assert(light.range > 0.0f);
-		assert(!light.casts_shadows || (light.shadow_start > 0.0f && light.shadow_start < light.range));
+		require_valid_reach(light);
 
 		return {
 			.position = light.position,
@@ -187,12 +194,14 @@ namespace l3d
 
 	gpu::LocalLight Scene::CreateGpuLight(const SpotLight& light)
 	{
+		constexpr float largest_angle = 90.01f;
+		require_valid_reach(light);
+		Require(light.inner_angle.angle <= light.outer_angle.angle, "The inner angle of a spot light is larger than the outer one");
+		Require(light.outer_angle.ToDegrees() <= largest_angle, "The outer angle of a spot light is more than 90 degrees");
+
 		constexpr float smallest_cosine_difference = 1e-4f;
 		const float inner_cosine = std::cos(light.inner_angle.ToRadians());
 		const float outer_cosine = std::cos(light.outer_angle.ToRadians());
-		assert(light.range > 0.0f);
-		assert(!light.casts_shadows || (light.shadow_start > 0.0f && light.shadow_start < light.range));
-		assert(light.inner_angle.angle <= light.outer_angle.angle && light.outer_angle.ToDegrees() <= 90.01f);
 
 		/* The texels of a single shadow map would get too large in the middle of a wider cone */
 		constexpr float widest_single_view = 60.01f;
@@ -230,7 +239,7 @@ namespace l3d
 
 	EnvironmentHandle Scene::AddEnvironment(lgx::HdrImage panorama)
 	{
-		assert(panorama.Width() > 0 && panorama.Height() > 0);
+		Require(panorama.Width() > 0 && panorama.Height() > 0, "The panorama of an environment is empty");
 
 		const EnvironmentHandle handle = environments.Add({});
 		pending_environments.push_back({ .environment = handle, .panorama = std::move(panorama) });
@@ -239,7 +248,8 @@ namespace l3d
 
 	ParticleLookHandle Scene::AddParticleLook(const ParticleLook& look)
 	{
-		assert(look.columns > 0 && look.rows > 0 && look.softness >= 0.0f);
+		Require(look.columns > 0 && look.rows > 0, "A particle look needs at least one row and column");
+		Require(look.softness >= 0.0f, "The softness of a particle look is negative");
 
 		if (look.texture != TextureHandle{})
 		{
@@ -468,7 +478,8 @@ namespace l3d
 	{
 		for (const Particle& particle : values)
 		{
-			assert(particle.size >= 0.0f && particle.opacity >= 0.0f && particle.opacity <= 1.0f);
+			Require(particle.size >= 0.0f, "The size of a particle is negative");
+			Require(particle.opacity >= 0.0f && particle.opacity <= 1.0f, "The opacity of a particle has to be from 0 to 1");
 			if (particle.look != ParticleLookHandle{})
 			{
 				particle_looks.Get(particle.look);

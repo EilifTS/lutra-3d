@@ -9,6 +9,7 @@
 #include <cgltf.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -397,7 +398,7 @@ namespace l3d
 		std::ranges::stable_sort(influences, std::ranges::greater{}, &Influence::weight);
 		influences.resize(std::min(influences.size(), joint_weights.joints.size()));
 
-		float sum = 0.0f;
+		double sum = 0.0;
 		for (const Influence& influence : influences)
 		{
 			sum += influence.weight;
@@ -405,7 +406,7 @@ namespace l3d
 		for (size_t i = 0; i < influences.size(); i++)
 		{
 			joint_weights.joints[i] = influences[i].joint;
-			joint_weights.weights[i] = influences[i].weight / sum;
+			joint_weights.weights[i] = static_cast<float>(influences[i].weight / sum);
 		}
 		return joint_weights;
 	}
@@ -441,6 +442,10 @@ namespace l3d
 				for (int i = 0; i < 4; i++)
 				{
 					const float weight = weight_sets[set][vertex][i];
+					if (!std::isfinite(weight))
+					{
+						return Fail("There is a weight of a joint that is not a number, or infinite");
+					}
 					if (weight > 0.0f)
 					{
 						influences.push_back({ .joint = static_cast<u32>(joint_sets[set][vertex][i]), .weight = weight });

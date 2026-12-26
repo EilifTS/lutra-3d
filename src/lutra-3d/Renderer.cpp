@@ -1,6 +1,6 @@
 #include <lutra-3d/Renderer.h>
+#include <lutra-3d/internal/FatalError.h>
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <optional>
 #include <span>
@@ -233,7 +233,7 @@ namespace l3d
 			return {};
 		}
 
-		assert(fog->visibility > 0.0f && fog->thickness > 0.0f);
+		Require(fog->visibility > 0.0f && fog->thickness > 0.0f, "The visibility and thickness of fog have to be more than 0");
 		constexpr float light_left_at_visibility = 0.02f;
 		return {
 			.color = fog->color,

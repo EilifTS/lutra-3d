@@ -614,3 +614,17 @@ TEST(SkinningDeathTest, SetPoses_BeyondTheJointMatrices_StopsTheProgram)
 	EXPECT_DEATH(test.scene.SetPoses(strips, std::vector<u32>{ 3 }, joint_matrices), "has 0 joints, but the mesh needs 2");
 	EXPECT_DEATH(test.scene.SetPoses(strips, std::vector<u32>{}, joint_matrices), "There are 0 first joints for 1 instances");
 }
+
+TEST(SkinningDeathTest, AddMesh_WithWrongJointWeights_StopsTheProgram)
+{
+	SceneWithoutRenderer test{};
+	const std::vector<l3d::Vertex> vertices(3, l3d::Vertex{ .normal = { 0.0f, 0.0f, 1.0f } });
+	const std::vector<u32> indices = { 0, 1, 2 };
+	const std::vector<l3d::JointWeights> too_few(2);
+	const std::vector<l3d::JointWeights> with_half_a_sum(3, l3d::JointWeights{ .weights = { 0.5f } });
+	const std::vector<l3d::JointWeights> with_a_negative_one(3, l3d::JointWeights{ .weights = { 1.5f, -0.5f } });
+
+	EXPECT_DEATH(test.scene.AddMesh(vertices, indices, too_few), "A mesh needs joint weights for each of its vertices");
+	EXPECT_DEATH(test.scene.AddMesh(vertices, indices, with_half_a_sum), "are negative or do not have a sum of 1");
+	EXPECT_DEATH(test.scene.AddMesh(vertices, indices, with_a_negative_one), "are negative or do not have a sum of 1");
+}

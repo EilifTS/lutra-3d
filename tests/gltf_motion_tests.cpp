@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -603,6 +604,11 @@ INSTANTIATE_TEST_SUITE_P(, GltfMotionWithAnError, testing::Values(
 			file.AddJointWeights(file.Add("VEC4", gltf_u8, strip_joints), file.Add("VEC3", gltf_float, std::vector<float>(18)));
 			file.skins = R"({ "joints": [0, 1] })";
 		}, "The joints and weights of a mesh could not be read" },
+	BrokenMotion{ "InfiniteWeights", [](StripFile& file)
+		{
+			file.AddJointWeights(file.Add("VEC4", gltf_u8, strip_joints), file.Add("VEC4", gltf_float, std::vector<float>(24, std::numeric_limits<float>::infinity())));
+			file.skins = R"({ "joints": [0, 1] })";
+		}, "a weight of a joint that is not a number, or infinite" },
 	BrokenMotion{ "JointsThatAreNotIntegers", [](StripFile& file)
 		{
 			file.AddJointWeights(file.Add("VEC4", gltf_float, std::vector<float>(24, -1.0f)), file.Add("VEC4", gltf_float, strip_weights));

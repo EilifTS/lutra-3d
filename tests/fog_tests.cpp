@@ -279,3 +279,17 @@ TEST(Fog, InTheReflectionOfWater_HidesTheSky)
 	EXPECT_GT(without_fog.r, 100);
 	ExpectNear(test.Render().At(0.0f, -0.1f), { 0, 0, 0, 255 }, 2);
 }
+
+TEST(FogDeathTest, Render_WithoutVisibilityOrThickness_StopsTheProgram)
+{
+	SceneTest test{};
+	lgx::RenderTarget target(test.ctx, RenderedImage::size, RenderedImage::size);
+	lgx::CommandBuffer cmd_buf(test.ctx);
+	test.scene.UploadChanges(test.ctx, cmd_buf);
+
+	for (const l3d::Fog& fog : { l3d::Fog{ .visibility = 0.0f }, l3d::Fog{ .thickness = 0.0f } })
+	{
+		test.scene.fog = fog;
+		EXPECT_DEATH(test.renderer.Render(cmd_buf, test.scene, test.camera, target.DefaultView()), "The visibility and thickness of fog have to be more than 0");
+	}
+}

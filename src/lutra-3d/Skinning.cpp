@@ -1,7 +1,7 @@
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/BoxAround.h>
+#include <lutra-3d/internal/FatalError.h>
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <utility>
 
@@ -36,8 +36,8 @@ namespace l3d
 
 	void Skinning::AddMesh(u32 mesh_index, u32 first_vertex, std::span<const Vertex> vertices, std::span<const JointWeights> joint_weights)
 	{
-		assert(joint_weights.size() == vertices.size());
-		assert(std::ranges::all_of(joint_weights, are_valid));
+		Require(joint_weights.size() == vertices.size(), "A mesh needs joint weights for each of its vertices");
+		Require(std::ranges::all_of(joint_weights, are_valid), "The joint weights of a vertex are negative or do not have a sum of 1");
 
 		Mesh mesh{
 			.first_vertex = first_vertex,

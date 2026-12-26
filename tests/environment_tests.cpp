@@ -376,3 +376,10 @@ TEST(EnvironmentDeathTest, Render_WithAnEnvironmentThatWasNotUploaded_StopsThePr
 
 	EXPECT_DEATH(test.renderer.Render(cmd_buf, test.scene, test.camera, target.DefaultView()), "needs UploadChanges");
 }
+
+TEST(EnvironmentDeathTest, AddEnvironment_WithAnEmptyPanorama_StopsTheProgram)
+{
+	SceneWithoutRenderer test{};
+
+	EXPECT_DEATH(test.scene.AddEnvironment(lgx::HdrImage{}), "The panorama of an environment is empty");
+}

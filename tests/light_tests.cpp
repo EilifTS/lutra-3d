@@ -428,3 +428,26 @@ TEST(LightDeathTest, SetLights_WithTooFewValues_StopsTheProgram)
 	EXPECT_DEATH(test.scene.SetLights(lights, std::vector{ l3d::PointLight{} }), "There are 1 values for 2 lights");
 	EXPECT_DEATH(test.scene.SetLights(lights, std::vector{ l3d::SpotLight{} }), "There are 1 values for 2 lights");
 }
+
+TEST(LightDeathTest, AddLight_WithAnImpossibleReach_StopsTheProgram)
+{
+	SceneWithoutRenderer test{};
+
+	EXPECT_DEATH(test.scene.AddLight(l3d::PointLight{ .range = 0.0f }), "The range of a light has to be more than 0");
+	EXPECT_DEATH(test.scene.AddLight(l3d::SpotLight{ .range = -1.0f }), "The range of a light has to be more than 0");
+	EXPECT_DEATH(test.scene.AddLight(l3d::PointLight{ .casts_shadows = true, .shadow_start = 0.0f }), "The shadows of a light have to start between it and its range");
+	EXPECT_DEATH(test.scene.AddLight(l3d::SpotLight{ .range = 1.0f, .casts_shadows = true, .shadow_start = 1.0f }), "The shadows of a light have to start between it and its range");
+}
+
+TEST(LightDeathTest, SetLight_WithAnImpossibleCone_StopsTheProgram)
+{
+	SceneWithoutRenderer test{};
+	const l3d::LightHandle light = test.scene.AddLight(l3d::SpotLight{});
+	const auto create_light = [](float inner_degrees, float outer_degrees)
+	{
+		return l3d::SpotLight{ .inner_angle = lma::Angle::FromDegrees(inner_degrees), .outer_angle = lma::Angle::FromDegrees(outer_degrees) };
+	};
+
+	EXPECT_DEATH(test.scene.SetLight(light, create_light(40.0f, 30.0f)), "The inner angle of a spot light is larger than the outer one");
+	EXPECT_DEATH(test.scene.SetLight(light, create_light(40.0f, 100.0f)), "The outer angle of a spot light is more than 90 degrees");
+}

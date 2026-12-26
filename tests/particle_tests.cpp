@@ -557,3 +557,21 @@ TEST(ParticlesDeathTest, RemovingWhatTheyUse_StopsTheProgram)
 	EXPECT_DEATH(test.scene.RemoveParticleLook(look), "still used by 1 particles");
 	EXPECT_DEATH(test.scene.SetParticles(particles_with_removed_look), "The particle look is not in the scene");
 }
+
+TEST(ParticlesDeathTest, SetParticles_WithImpossibleValues_StopsTheProgram)
+{
+	SceneWithoutRenderer test{};
+
+	EXPECT_DEATH(test.scene.SetParticles(std::array{ l3d::Particle{ .size = -1.0f } }), "The size of a particle is negative");
+	EXPECT_DEATH(test.scene.SetParticles(std::array{ l3d::Particle{ .opacity = -0.1f } }), "The opacity of a particle has to be from 0 to 1");
+	EXPECT_DEATH(test.scene.SetParticles(std::array{ l3d::Particle{ .opacity = 1.1f } }), "The opacity of a particle has to be from 0 to 1");
+}
+
+TEST(ParticlesDeathTest, AddParticleLook_WithImpossibleValues_StopsTheProgram)
+{
+	SceneWithoutRenderer test{};
+
+	EXPECT_DEATH(test.scene.AddParticleLook({ .columns = 0 }), "A particle look needs at least one row and column");
+	EXPECT_DEATH(test.scene.AddParticleLook({ .rows = 0 }), "A particle look needs at least one row and column");
+	EXPECT_DEATH(test.scene.AddParticleLook({ .softness = -1.0f }), "The softness of a particle look is negative");
+}

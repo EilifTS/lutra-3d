@@ -324,3 +324,10 @@ TEST(MaterialDeathTest, AddMaterial_WithARemovedTexture_StopsTheProgram)
 
 	EXPECT_DEATH(test.scene.AddMaterial({ .normal_texture = texture }), "The texture is not in the scene");
 }
+
+TEST(MaterialDeathTest, AddTexture_WithAnEmptyImage_StopsTheProgram)
+{
+	SceneWithoutRenderer test{};
+
+	EXPECT_DEATH(test.scene.AddTexture(lgx::Image{}, l3d::TextureContent::Color), "The image of a texture is empty");
+}

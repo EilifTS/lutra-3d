@@ -49,7 +49,8 @@ namespace l3d
 	/* Everything that a Renderer can draw. An instance is a mesh with a material somewhere in the scene, and any number of
 	   them can use the same mesh and material.
 
-	   Handles that are not in the scene stop the program. Changes are only seen after UploadChanges. */
+	   Handles that are not in the scene stop the program with a message, in release builds too. So do values that can not be
+	   drawn, such as a mesh with an index without a vertex. Changes are only seen after UploadChanges. */
 	class Scene
 	{
 	public:

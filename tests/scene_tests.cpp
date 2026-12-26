@@ -265,3 +265,13 @@ TEST(SceneDeathTest, RemovingWhatAnInstanceUses_StopsTheProgram)
 	EXPECT_DEATH(test.scene.RemoveMesh(mesh), "The mesh can not be removed, it is still used by 1 instances");
 	EXPECT_DEATH(test.scene.RemoveMaterial(material), "The material can not be removed, it is still used by 1 instances");
 }
+
+TEST(SceneDeathTest, AddMesh_WithWrongIndices_StopsTheProgram)
+{
+	SceneWithoutRenderer test{};
+	const std::vector<l3d::Vertex> vertices(3, l3d::Vertex{ .normal = { 0.0f, 0.0f, 1.0f } });
+
+	EXPECT_DEATH(test.scene.AddMesh(vertices, {}), "The indices of a mesh do not make up triangles");
+	EXPECT_DEATH(test.scene.AddMesh(vertices, std::vector<u32>{ 0, 1, 2, 0 }), "The indices of a mesh do not make up triangles");
+	EXPECT_DEATH(test.scene.AddMesh(vertices, std::vector<u32>{ 0, 1, 3 }), "A mesh has an index without a vertex");
+}

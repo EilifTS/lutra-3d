@@ -62,7 +62,8 @@ namespace l3d
 		   the scene is drawn again for each of the six directions around the light, for which it uses 6 MB of memory. */
 		bool casts_shadows{ false };
 
-		/* What is nearer to the light than this casts no shadows, such as the bulb that it is in */
+		/* What is nearer to the light than this casts no shadows, such as the bulb that it is in. More than zero, and less than
+		   the range. */
 		float shadow_start{ 0.05f };
 	};
 
