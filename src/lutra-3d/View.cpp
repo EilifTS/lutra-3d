@@ -61,11 +61,17 @@ namespace l3d
 		return static_cast<float>(snapped_offset - camera_offset);
 	}
 
+	/* Any direction that is perpendicular to the given one, always the same for each */
+	static lma::vec3 get_perpendicular(const lma::vec3& direction)
+	{
+		const bool is_nearly_vertical = std::abs(direction.y()) > 0.9f;
+		const lma::vec3 other_direction = is_nearly_vertical ? lma::vec3(1.0f, 0.0f, 0.0f) : lma::vec3(0.0f, 1.0f, 0.0f);
+		return lma::vec3::Cross(other_direction, direction).GetNormalized();
+	}
+
 	gpu::View CreateShadowView(const Camera& camera, const ShadowArea& area, const lma::vec3& direction_to_sun)
 	{
-		const bool is_sun_near_zenith = std::abs(direction_to_sun.y()) > 0.9f;
-		const lma::vec3 other_direction = is_sun_near_zenith ? lma::vec3(1.0f, 0.0f, 0.0f) : lma::vec3(0.0f, 1.0f, 0.0f);
-		const lma::vec3 right = lma::vec3::Cross(other_direction, direction_to_sun).GetNormalized();
+		const lma::vec3 right = get_perpendicular(direction_to_sun);
 		const lma::vec3 up = lma::vec3::Cross(direction_to_sun, right);
 
 		const float half_size = 0.5f * static_cast<float>(gpu::shadow_map_size) * area.texel_size;
@@ -85,5 +91,49 @@ namespace l3d
 			},
 			.camera_position = camera.position,
 		};
+	}
+
+	gpu::View CreateLightView(const lma::vec3& light_position, const LightView& light_view, u32 shadow_map)
+	{
+		const lma::vec3& forward = light_view.direction;
+		const lma::vec3 right = get_perpendicular(forward);
+		const lma::vec3 up = lma::vec3::Cross(forward, right);
+
+		const lma::vec3 clip_x = right / light_view.reach;
+		const lma::vec3 clip_y = up / light_view.reach;
+		const float depth_at_infinity = -light_view.start / (light_view.range - light_view.start);
+		const lma::vec3 clip_z = forward * depth_at_infinity;
+		return {
+			.clip_from_relative = {
+				clip_x.x(), clip_x.y(), clip_x.z(), 0.0f,
+				clip_y.x(), clip_y.y(), clip_y.z(), 0.0f,
+				clip_z.x(), clip_z.y(), clip_z.z(), -depth_at_infinity * light_view.range,
+				forward.x(), forward.y(), forward.z(), 0.0f,
+			},
+			.camera_position = light_position,
+			.shadow_map = shadow_map,
+		};
+	}
+
+	bool MayBeInView(const gpu::View& camera_view, const lma::vec3& center, float radius)
+	{
+		const lma::vec3 relative_center = center - camera_view.camera_position;
+		const auto get_row = [&camera_view](int row)
+		{
+			const int first = 4 * row;
+			return lma::vec3(camera_view.clip_from_relative[first], camera_view.clip_from_relative[first + 1], camera_view.clip_from_relative[first + 2]);
+		};
+		const lma::vec3 forward = get_row(3);
+
+		/* The planes at the sides of the view go through the camera. What is behind it is outside of one of them, or around
+		   the camera. */
+		for (const lma::vec3& plane : { forward + get_row(0), forward - get_row(0), forward + get_row(1), forward - get_row(1) })
+		{
+			if (lma::vec3::Dot(plane, relative_center) < -radius * std::sqrt(lma::vec3::Dot(plane, plane)))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 }

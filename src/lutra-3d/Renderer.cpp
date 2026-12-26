@@ -1,5 +1,6 @@
 #include <lutra-3d/Renderer.h>
 #include <algorithm>
+#include <span>
 
 #include "FullscreenTriangle.h"
 #include "shaders/Culling.cs.h"
@@ -172,23 +173,11 @@ namespace l3d
 
 	void Renderer::Render(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera, lgx::TextureView target)
 	{
-		const Sun& sun = scene.lighting.sun;
-		UploadViews(cmd_buf, camera, sun, scene.lighting.sky, scene.CreateGpuEnvironment());
+		UploadViews(cmd_buf, scene, camera);
+		RenderSunShadows(cmd_buf, scene);
+		RenderLocalShadows(cmd_buf, scene, camera);
 
-		const bool has_sunlight = sun.illuminance.x() > 0.0f || sun.illuminance.y() > 0.0f || sun.illuminance.z() > 0.0f;
-		if (has_sunlight && sun.shadow_distance > 0.0f)
-		{
-			for (u32 cascade = 0; cascade < gpu::cascade_count; cascade++)
-			{
-				const u32 view_index = gpu::first_cascade_view + cascade;
-				PickVisibleInstances(cmd_buf, scene, scene.draws.Buffers(), view_index);
-				shadow_maps.BeginRendering(cmd_buf, cascade);
-				DrawVisibleInstances(cmd_buf, scene, view_index);
-				shadow_maps.EndRendering(cmd_buf, cascade);
-			}
-		}
-
-		PickVisibleInstances(cmd_buf, scene, scene.draws.Buffers(), gpu::camera_view);
+		PickVisibleInstances(cmd_buf, scene, scene.draws.Buffers(), GetCameraView());
 		RenderGeometry(cmd_buf, scene);
 		RenderSunAndSky(cmd_buf, scene.lighting.sky);
 		RenderLocalLights(cmd_buf, scene);
@@ -211,8 +200,10 @@ namespace l3d
 		RenderTonemapped(cmd_buf, light_texture, camera, target);
 	}
 
-	void Renderer::UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky, const gpu::Environment& environment)
+	void Renderer::UploadViews(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera)
 	{
+		const Sun& sun = scene.lighting.sun;
+		const Sky& sky = scene.lighting.sky;
 		const float aspect_ratio = static_cast<float>(Width()) / static_cast<float>(Height());
 		const CameraRays rays = GetCameraRays(camera, aspect_ratio);
 		const lma::vec3 direction_to_sun = -sun.direction.GetNormalized();
@@ -225,12 +216,13 @@ namespace l3d
 			.near_plane = camera.near_plane,
 			.ray_right = rays.right,
 			.ray_down = rays.down,
+			.light_view_buffer = scene.local_shadows.ViewBufferIndex(),
 			.direction_to_sun = direction_to_sun,
 			.shadow_distance = sun.shadow_distance,
 			.sun_illuminance = sun.illuminance,
 			.sky_weights_texture = sky_weights.Index(),
 			.sky = { .zenith = sky.zenith, .horizon = sky.horizon, .ground = sky.ground },
-			.environment = environment,
+			.environment = scene.CreateGpuEnvironment(),
 			.shadow_maps = shadow_maps.GetIndices(),
 			.shadow_texel_sizes = cascades.texel_sizes,
 		};
@@ -249,7 +241,69 @@ namespace l3d
 		cmd_buf.Barrier(lighting_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
 	}
 
-	void Renderer::PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, DrawBuffers& draws, u32 view_index)
+	void Renderer::RenderSunShadows(lgx::CommandBuffer& cmd_buf, Scene& scene)
+	{
+		const Sun& sun = scene.lighting.sun;
+		const bool has_sunlight = sun.illuminance.x() > 0.0f || sun.illuminance.y() > 0.0f || sun.illuminance.z() > 0.0f;
+		if (!has_sunlight || sun.shadow_distance <= 0.0f)
+		{
+			return;
+		}
+
+		for (u32 cascade = 0; cascade < gpu::cascade_count; cascade++)
+		{
+			const DrawnView view{ .source = DrawnView::Source::Sun, .buffer = view_buffer.Index(), .index = gpu::first_cascade_view + cascade };
+			RenderShadowMap(cmd_buf, scene, shadow_maps.GetCascade(cascade), view);
+		}
+	}
+
+	void Renderer::RenderLocalShadows(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera)
+	{
+		const float aspect_ratio = static_cast<float>(Width()) / static_cast<float>(Height());
+		const gpu::View camera_view = CreateCameraView(camera, GetCameraRays(camera, aspect_ratio), {});
+
+		const std::span<LocalShadows::Light> lights = scene.local_shadows.Lights();
+		for (u32 light_index = 0; light_index < lights.size(); light_index++)
+		{
+			LocalShadows::Light& light = lights[light_index];
+			if (light.shadow_maps.empty() || !MayBeInView(camera_view, light.position, light.range))
+			{
+				continue;
+			}
+
+			for (u32 side = 0; side < light.shadow_maps.size(); side++)
+			{
+				const DrawnView view{
+					.source = DrawnView::Source::LocalLight,
+					.buffer = scene.local_shadows.ViewBufferIndex(),
+					.index = light_index * gpu::cube_side_count + side,
+				};
+				RenderShadowMap(cmd_buf, scene, light.shadow_maps[side], view);
+			}
+		}
+	}
+
+	void Renderer::RenderShadowMap(lgx::CommandBuffer& cmd_buf, Scene& scene, lgx::DepthStencilBuffer& shadow_map, const DrawnView& view)
+	{
+		PickVisibleInstances(cmd_buf, scene, scene.draws.Buffers(), view);
+
+		cmd_buf.Barrier(shadow_map, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::DepthAttachment);
+		cmd_buf.BeginRendering({
+			.depth_target = { .view = shadow_map.DefaultView(), .clear_depth = 0.0f },
+			.width = shadow_map.Width(),
+			.height = shadow_map.Height(),
+		});
+		DrawVisibleInstances(cmd_buf, scene, view);
+		cmd_buf.EndRendering();
+		cmd_buf.Barrier(shadow_map, lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::ShaderRead);
+	}
+
+	Renderer::DrawnView Renderer::GetCameraView() const
+	{
+		return { .source = DrawnView::Source::Camera, .buffer = view_buffer.Index(), .index = gpu::camera_view };
+	}
+
+	void Renderer::PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, DrawBuffers& draws, const DrawnView& view)
 	{
 		if (draws.CandidateCount() == 0)
 		{
@@ -267,9 +321,9 @@ namespace l3d
 		constexpr u32 all_planes = 6;
 		constexpr u32 all_but_the_near_plane = 5;
 		const gpu::CullingConstants constants{
-			.view_buffer = view_buffer.Index(),
-			.view_index = view_index,
-			.plane_count = view_index == gpu::camera_view ? all_planes : all_but_the_near_plane,
+			.view_buffer = view.buffer,
+			.view_index = view.index,
+			.plane_count = view.source == DrawnView::Source::Sun ? all_but_the_near_plane : all_planes,
 			.instance_buffer = scene.instance_transforms.Instances().Index(),
 			.candidate_buffer = draws.Candidates().Index(),
 			.draw_box_buffer = draws.Boxes().Index(),
@@ -285,11 +339,11 @@ namespace l3d
 		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ComputeWrite, lgx::ResourceUsage::ShaderRead);
 	}
 
-	gpu::GeometryConstants Renderer::GetGeometryConstants(Scene& scene, DrawBuffers& draws, u32 view_index)
+	gpu::GeometryConstants Renderer::GetGeometryConstants(Scene& scene, DrawBuffers& draws, const DrawnView& view)
 	{
 		return {
-			.view_buffer = view_buffer.Index(),
-			.view_index = view_index,
+			.view_buffer = view.buffer,
+			.view_index = view.index,
 			.position_buffer = scene.position_buffer.Current().Index(),
 			.attribute_buffer = scene.attribute_buffer.Current().Index(),
 			.material_buffer = scene.material_buffer.Current().Index(),
@@ -299,14 +353,27 @@ namespace l3d
 		};
 	}
 
-	void Renderer::DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index)
+	lgx::GraphicsPipeline& Renderer::GetPipeline(DrawnView::Source source, const SurfaceType& surface_type)
+	{
+		switch (source)
+		{
+		case DrawnView::Source::Sun:
+			return shadow_maps.GetSunPipeline(surface_type.is_cutout);
+		case DrawnView::Source::LocalLight:
+			return shadow_maps.GetLocalLightPipeline(surface_type.is_cutout);
+		default:
+			return geometry_pipelines[surface_type.Index()].Get();
+		}
+	}
+
+	void Renderer::DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, const DrawnView& view)
 	{
 		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
-		const gpu::GeometryConstants constants = GetGeometryConstants(scene, scene.draws.Buffers(), view_index);
+		const gpu::GeometryConstants constants = GetGeometryConstants(scene, scene.draws.Buffers(), view);
 
 		for (const InstanceDraws::Range& range : scene.draws.Ranges())
 		{
-			cmd_buf.BindPipeline(view_index == gpu::camera_view ? geometry_pipelines[range.surface_type.Index()].Get() : shadow_maps.GetPipeline(range.surface_type.is_cutout));
+			cmd_buf.BindPipeline(GetPipeline(view.source, range.surface_type));
 			cmd_buf.PushConstants(&constants, sizeof(constants));
 			cmd_buf.DrawIndexedIndirect(scene.draws.Buffers().Arguments(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
 		}
@@ -331,7 +398,7 @@ namespace l3d
 			.width = Width(),
 			.height = Height(),
 		});
-		DrawVisibleInstances(cmd_buf, scene, gpu::camera_view);
+		DrawVisibleInstances(cmd_buf, scene, GetCameraView());
 		cmd_buf.EndRendering();
 
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
@@ -417,9 +484,9 @@ namespace l3d
 			return;
 		}
 
-		PickVisibleInstances(cmd_buf, scene, draws, gpu::camera_view);
+		PickVisibleInstances(cmd_buf, scene, draws, GetCameraView());
 		const gpu::TransparentConstants constants{
-			.geometry = GetGeometryConstants(scene, draws, gpu::camera_view),
+			.geometry = GetGeometryConstants(scene, draws, GetCameraView()),
 			.lighting_buffer = lighting_buffer.Index(),
 			.light_buffer = scene.light_buffer.Current().Index(),
 			.light_count = scene.light_count,

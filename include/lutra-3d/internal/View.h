@@ -31,4 +31,19 @@ namespace l3d
 
 	/* Looks along the sunlight. The depth goes from 1 on the side of the sun to 0 on the other. */
 	gpu::View CreateShadowView(const Camera& camera, const ShadowArea& area, const lma::vec3& direction_to_sun);
+
+	/* What a local light sees in one direction, up to an angle whose tangent is the reach. The positions are relative to the
+	   light. The depth goes from 1 at the start to 0 at the range, and is about the start divided by the distance. */
+	struct LightView
+	{
+		lma::vec3 direction{};
+		float reach{};
+		float start{};
+		float range{};
+	};
+	gpu::View CreateLightView(const lma::vec3& light_position, const LightView& light_view, u32 shadow_map);
+
+	/* Whether any of a sphere may be in the view of a camera. It misses some spheres near the corners of the view, but never
+	   one that is seen. */
+	bool MayBeInView(const gpu::View& camera_view, const lma::vec3& center, float radius);
 }

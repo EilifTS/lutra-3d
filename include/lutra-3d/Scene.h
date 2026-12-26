@@ -13,6 +13,7 @@
 #include <lutra-3d/internal/GrowingBuffer.h>
 #include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/InstanceTransforms.h>
+#include <lutra-3d/internal/LocalShadows.h>
 #include <lutra-3d/internal/RangeAllocator.h>
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
@@ -66,7 +67,7 @@ namespace l3d
 		/* The handles are in the order of the instances */
 		std::vector<InstanceHandle> AddInstances(std::span<const Instance> added_instances);
 
-		/* The time that a light takes depends on how much of the view its range covers */
+		/* The time that a light without shadows takes depends on how much of the view its range covers */
 		LightHandle AddLight(const PointLight& light);
 		LightHandle AddLight(const SpotLight& light);
 
@@ -248,5 +249,6 @@ namespace l3d
 
 		GrowingBuffer light_buffer;
 		u32 light_count{};
+		LocalShadows local_shadows;
 	};
 }

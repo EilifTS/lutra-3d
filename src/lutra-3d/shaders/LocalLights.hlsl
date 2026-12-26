@@ -91,5 +91,7 @@ float4 PS(LightVertex input) : SV_Target0
     }
 
     const Surface surface = LoadSurface(constants.textures, input.position);
-    return float4(MakeFinite(ReflectDirectionalLight(surface, -normalize(ray), -direction_from_light, illuminance)), 0.0);
+    const float3 without_shadow = ReflectDirectionalLight(surface, -normalize(ray), -direction_from_light, illuminance);
+    const float visibility = GetLocalLightVisibility(lighting, light, input.light_index, position_from_light, surface.normal);
+    return float4(MakeFinite(visibility * without_shadow), 0.0);
 }

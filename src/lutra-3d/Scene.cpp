@@ -25,6 +25,7 @@ namespace l3d
 		, draws(ctx)
 		, transparent_draws(ctx)
 		, light_buffer(ctx, initial_light_count * sizeof(gpu::LocalLight), lgx::ResourceUsage::ShaderRead)
+		, local_shadows(ctx)
 	{
 	}
 
@@ -171,12 +172,15 @@ namespace l3d
 	gpu::LocalLight Scene::CreateGpuLight(const PointLight& light)
 	{
 		assert(light.range > 0.0f);
+		assert(!light.casts_shadows || (light.shadow_start > 0.0f && light.shadow_start < light.range));
 
 		return {
 			.position = light.position,
 			.range = light.range,
 			.intensity = light.intensity,
 			.cone_offset = 1.0f,
+			.shadow_view_count = light.casts_shadows ? gpu::cube_side_count : 0,
+			.shadow_start = light.shadow_start,
 		};
 	}
 
@@ -186,7 +190,12 @@ namespace l3d
 		const float inner_cosine = std::cos(light.inner_angle.ToRadians());
 		const float outer_cosine = std::cos(light.outer_angle.ToRadians());
 		assert(light.range > 0.0f);
+		assert(!light.casts_shadows || (light.shadow_start > 0.0f && light.shadow_start < light.range));
 		assert(light.inner_angle.angle <= light.outer_angle.angle && light.outer_angle.ToDegrees() <= 90.01f);
+
+		/* The texels of a single shadow map would get too large in the middle of a wider cone */
+		constexpr float widest_single_view = 60.01f;
+		const u32 view_count = light.outer_angle.ToDegrees() <= widest_single_view ? 1 : gpu::cube_side_count;
 
 		const float cone_scale = 1.0f / std::max(inner_cosine - outer_cosine, smallest_cosine_difference);
 		return {
@@ -196,6 +205,8 @@ namespace l3d
 			.cone_scale = cone_scale,
 			.direction = light.direction.GetNormalized(),
 			.cone_offset = -outer_cosine * cone_scale,
+			.shadow_view_count = light.casts_shadows ? view_count : 0,
+			.shadow_start = light.shadow_start,
 		};
 	}
 
@@ -436,12 +447,13 @@ namespace l3d
 			&material_buffer,
 			&light_buffer,
 		};
-		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || instance_transforms.HasOutgrownBuffer() || skinning.HasOutgrownBuffer() || draws.Buffers().HasOutgrownBuffer() || transparent_draws.Buffers().HasOutgrownBuffer();
+		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || local_shadows.HasOutgrownBuffer() || instance_transforms.HasOutgrownBuffer() || skinning.HasOutgrownBuffer() || draws.Buffers().HasOutgrownBuffer() || transparent_draws.Buffers().HasOutgrownBuffer();
 		if (has_outgrown_buffer || !removed_textures.empty())
 		{
 			ctx.WaitIdle();
 			removed_textures.clear();
 			std::ranges::for_each(buffers, [](GrowingBuffer* buffer) { buffer->DestroyOutgrownBuffer(); });
+			local_shadows.DestroyOutgrownBuffer();
 			instance_transforms.DestroyOutgrownBuffers();
 			skinning.DestroyOutgrownBuffers();
 			draws.Buffers().DestroyOutgrownBuffers();
@@ -540,6 +552,12 @@ namespace l3d
 		pending_meshes.clear();
 	}
 
+	static void sort_without_duplicates(std::vector<u32>& indices)
+	{
+		std::ranges::sort(indices);
+		indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+	}
+
 	/* Uploads the elements at the changed indices, with one copy for each run of indices that follow each other. Clears
 	   the changed indices. */
 	template <typename CreateElement>
@@ -549,8 +567,7 @@ namespace l3d
 		{
 			return;
 		}
-		std::ranges::sort(changed_indices);
-		changed_indices.erase(std::unique(changed_indices.begin(), changed_indices.end()), changed_indices.end());
+		sort_without_duplicates(changed_indices);
 
 		using Element = decltype(create_element(u32{}));
 		std::vector<Element> elements{};
@@ -727,6 +744,8 @@ namespace l3d
 	void Scene::UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		light_count = lights.SlotCount();
+		sort_without_duplicates(changed_lights);
+		local_shadows.Upload(ctx, cmd_buf, lights, changed_lights);
 		upload_changed(ctx, cmd_buf, light_buffer, light_count, changed_lights, [this](u32 index)
 			{
 				const gpu::LocalLight* const light = lights.Find(index);

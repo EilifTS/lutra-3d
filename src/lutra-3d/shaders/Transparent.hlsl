@@ -39,7 +39,7 @@ float3 ReflectLight(Surface surface, float3 relative_position, float3 to_viewer)
     const float3 sunlight = ReflectSun(constants.geometry.view_buffer, lighting, surface, relative_position, to_viewer);
     const Skylight skylight = GetSkylight(lighting, surface, to_viewer);
     const float3 camera_position = view_buffers[constants.geometry.view_buffer][constants.geometry.view_index].camera_position;
-    const float3 lamplight = ReflectLocalLights(constants.light_buffer, constants.light_count, surface, camera_position, relative_position, to_viewer);
+    const float3 lamplight = ReflectLocalLights(lighting, constants.light_buffer, constants.light_count, surface, camera_position, relative_position, to_viewer);
     const float3 reflected_skylight = surface.occlusion * ReflectSurroundings(surface, to_viewer, skylight.reflected, skylight.diffuse);
     return sunlight + reflected_skylight + lamplight;
 }

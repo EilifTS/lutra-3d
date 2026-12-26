@@ -284,7 +284,7 @@ WaterPixel PS(Varyings input)
     const float sun_visibility = GetSunVisibility(constants.view_buffer, lighting, input.relative_position, up);
     const float3 camera_position = view_buffers[constants.view_buffer][camera_view].camera_position;
     float3 light = sun_visibility * ReflectDirectionalLight(surface, to_viewer, lighting.direction_to_sun, lighting.sun_illuminance);
-    light += ReflectLocalLights(constants.light_buffer, constants.light_count, surface, camera_position, input.relative_position, to_viewer);
+    light += ReflectLocalLights(lighting, constants.light_buffer, constants.light_count, surface, camera_position, input.relative_position, to_viewer);
 
     const float reflected_share = GetReflectedShare(slope_variance, saturate(dot(surface.normal, to_viewer)));
     light += reflected_share * GetBlurredSky(lighting, GetMainReflection(surface, to_viewer), surface.roughness);

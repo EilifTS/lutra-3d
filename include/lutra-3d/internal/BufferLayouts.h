@@ -133,7 +133,16 @@ namespace l3d::gpu
 		float cone_scale;
 		float3 direction;
 		float cone_offset;
+
+		/* One for a narrow cone, one for each side of a cube for everything else, and none without shadows. See
+		   LocalShadows.h. */
+		uint shadow_view_count;
+
+		/* What is nearer than this casts no shadows */
+		float shadow_start;
+		uint2 unused;
 	};
+	static const uint cube_side_count = 6;
 
 	/* Of the camera or of a shadow map */
 	struct View
@@ -142,12 +151,18 @@ namespace l3d::gpu
 		Matrix clip_from_relative;
 
 		float3 camera_position;
-		float unused;
+
+		/* What it is drawn to, for the views of LocalShadows.h */
+		uint shadow_map;
 	};
 
 	/* The shadow maps, from the one that covers the least around the camera to the one that covers the most */
 	static const uint cascade_count = 4;
 	static const uint shadow_map_size = 2048;
+
+	/* Of the point lights and spot lights */
+	static const uint cone_shadow_map_size = 1024;
+	static const uint cube_shadow_map_size = 512;
 
 	/* The texels at each edge of a shadow map that are left out of what it covers. They leave room for the blur and the
 	   offset from the surface. */
@@ -206,9 +221,11 @@ namespace l3d::gpu
 		float3 ray_forward;
 		float near_plane;
 		float3 ray_right;
-		float unused0;
+		float unused;
 		float3 ray_down;
-		float unused1;
+
+		/* Has cube_side_count views for each local light. See LocalShadows.h. */
+		uint light_view_buffer;
 
 		float3 direction_to_sun;
 		float shadow_distance;

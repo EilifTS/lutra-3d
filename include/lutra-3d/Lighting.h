@@ -46,7 +46,7 @@ namespace l3d
 		static Sky Uniform(const lma::vec3& color) { return { .zenith = color, .horizon = color, .ground = color }; }
 	};
 
-	/* Shines in every direction. It does not cast shadows, so it also lights what is behind something else. */
+	/* Shines in every direction */
 	struct PointLight
 	{
 		lma::vec3 position{};
@@ -57,6 +57,13 @@ namespace l3d
 
 		/* The light fades out towards this distance, and there is none beyond it */
 		float range{ 10.0f };
+
+		/* Whether things cast shadows from the light. Otherwise it also lights what is behind them. While the range is in view,
+		   the scene is drawn again for each of the six directions around the light, for which it uses 6 MB of memory. */
+		bool casts_shadows{ false };
+
+		/* What is nearer to the light than this casts no shadows, such as the bulb that it is in */
+		float shadow_start{ 0.05f };
 	};
 
 	/* Shines in a cone, and is otherwise like a PointLight */
@@ -73,6 +80,11 @@ namespace l3d
 		/* From the direction to where the light starts to fade, and to where there is none. At most 90 degrees. */
 		lma::Angle inner_angle{ lma::Angle::FromDegrees(25.0f) };
 		lma::Angle outer_angle{ lma::Angle::FromDegrees(35.0f) };
+
+		/* Like those of a PointLight. The scene is only drawn once for them and it uses 4 MB, except with an outer angle above
+		   60 degrees, where it is like a point light. */
+		bool casts_shadows{ false };
+		float shadow_start{ 0.05f };
 	};
 
 	/* What lights a whole scene */

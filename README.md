@@ -157,7 +157,17 @@ scene.AddLight(l3d::SpotLight{ .position = { 4.0f, 5.0f, 0.0f }, .direction = { 
 scene.SetLight(lamp, l3d::PointLight{ .position = { 1.0f, 2.0f, 0.0f } });
 ```
 
-They do not cast shadows. How long a light takes depends on how much of the view its `range` covers.
+How long a light takes depends on how much of the view its `range` covers. It lights what is behind other things too, unless
+it `casts_shadows`:
+
+```cpp
+scene.AddLight(l3d::PointLight{ .position = { 0.0f, 2.0f, 0.0f }, .casts_shadows = true, .shadow_start = 0.1f });
+```
+
+What is nearer to the light than `shadow_start` casts no shadows, so that it can be inside of a bulb. Shadows cost much more
+than the light itself, since the scene is drawn again for each light that has its range in view: once for a spot light, and
+six times for a point light or a spot light with an `outer_angle` above 60 degrees. So use them for the lights where they are
+seen the most.
 
 Materials can let through what is behind them, by an `opacity` from 0 to 1 that is multiplied with the alpha of their base
 color texture:

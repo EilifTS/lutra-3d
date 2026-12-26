@@ -62,12 +62,30 @@ namespace l3d
 		void CreateRenderTargets(lgx::GraphicsContext& ctx, u32 width, u32 height);
 		void CreateHistory(lgx::GraphicsContext& ctx, u32 width, u32 height);
 
-		void UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky, const gpu::Environment& environment);
+		void UploadViews(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
 
-		/* The camera is the first view, and the shadow maps are those after it */
-		void PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, DrawBuffers& draws, u32 view_index);
-		gpu::GeometryConstants GetGeometryConstants(Scene& scene, DrawBuffers& draws, u32 view_index);
-		void DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index);
+		/* What instances are drawn for */
+		struct DrawnView
+		{
+			enum class Source
+			{
+				Camera,
+				Sun,
+				LocalLight,
+			};
+			Source source{};
+			u32 buffer{};
+			u32 index{};
+		};
+		DrawnView GetCameraView() const;
+		void PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, DrawBuffers& draws, const DrawnView& view);
+		static gpu::GeometryConstants GetGeometryConstants(Scene& scene, DrawBuffers& draws, const DrawnView& view);
+		lgx::GraphicsPipeline& GetPipeline(DrawnView::Source source, const SurfaceType& surface_type);
+		void DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, const DrawnView& view);
+
+		void RenderSunShadows(lgx::CommandBuffer& cmd_buf, Scene& scene);
+		void RenderLocalShadows(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
+		void RenderShadowMap(lgx::CommandBuffer& cmd_buf, Scene& scene, lgx::DepthStencilBuffer& shadow_map, const DrawnView& view);
 		void RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderSunAndSky(lgx::CommandBuffer& cmd_buf, const Sky& sky);
 		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);

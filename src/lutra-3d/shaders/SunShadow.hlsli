@@ -2,35 +2,7 @@
 #define LUTRA_3D_SUN_SHADOW_HLSLI
 #include "LightingParameters.hlsli"
 #include "Scene.hlsli"
-
-static const uint texels_blurred_to_each_side = 3;
-
-// How much of the light gets through to a position, averaged over 5x5 texels where those in the middle count the most. The
-// average changes smoothly between texels, which takes a sixth row and column.
-float SampleShadowMap(uint shadow_map, float3 position)
-{
-    const float2 texel_position = position.xy * shadow_map_size;
-    const float2 middle_corner = floor(texel_position + 0.5);
-    const float2 within_texel = texel_position + 0.5 - middle_corner;
-    const float2 weights[6] = { 1.0 - within_texel, 3.0 - 2.0 * within_texel, 4.0 - within_texel, 3.0 + within_texel, 1.0 + 2.0 * within_texel, within_texel };
-    const float sum_of_weights = 144.0;
-
-    float lit = 0.0;
-    for (uint row = 0; row < 6; row += 2)
-    {
-        for (uint column = 0; column < 6; column += 2)
-        {
-            // Between the four texels of these rows and columns, which are in the order that a gather gives
-            const float2 corner = middle_corner + float2(column, row) - 2.0;
-            const float4 depths = lgx::textures_2d[NonUniformResourceIndex(shadow_map)].GatherRed(lgx::samplers[lgx::point_clamp], corner / shadow_map_size);
-            const float4 column_weights = float4(weights[column].x, weights[column + 1].x, weights[column + 1].x, weights[column].x);
-            const float4 row_weights = float4(weights[row + 1].y, weights[row + 1].y, weights[row].y, weights[row].y);
-            const float4 is_lit = select(position.z >= depths, 1.0, 0.0);
-            lit += dot(is_lit, column_weights * row_weights);
-        }
-    }
-    return lit / sum_of_weights;
-}
+#include "ShadowMapFilter.hlsli"
 
 float3 GetPositionInCascade(uint view_buffer, uint cascade, float3 relative_position)
 {
@@ -40,14 +12,9 @@ float3 GetPositionInCascade(uint view_buffer, uint cascade, float3 relative_posi
 
 float SampleCascade(uint view_buffer, LightingParameters lighting, uint cascade, float3 relative_position, float3 normal)
 {
-    // Without this a surface would cast shadows on itself, since a texel has one depth for all of its area. The steeper the
-    // light, the more the depth of the surface changes within the blur.
-    const float n_dot_l = dot(normal, lighting.direction_to_sun);
-    const float sin_angle = sqrt(saturate(1.0 - n_dot_l * n_dot_l));
-    const float offset = lighting.shadow_texel_sizes[cascade] * (0.5 + texels_blurred_to_each_side * sin_angle);
-
+    const float offset = GetShadowOffset(lighting.shadow_texel_sizes[cascade], normal, lighting.direction_to_sun);
     const float3 position = GetPositionInCascade(view_buffer, cascade, relative_position + offset * normal);
-    return SampleShadowMap(lighting.shadow_maps[cascade], float3(0.5 + 0.5 * position.xy, position.z));
+    return SampleShadowMap(lighting.shadow_maps[cascade], shadow_map_size, float3(0.5 + 0.5 * position.xy, position.z));
 }
 
 // How much of the sunlight reaches a position
