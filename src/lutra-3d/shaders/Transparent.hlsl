@@ -70,15 +70,13 @@ float4 PS(Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
 
     const LightingParameters lighting = lighting_buffers[constants.lighting_buffer][0];
     const float3 to_viewer = -normalize(input.relative_position);
+    const bool is_glass = material.is_glass != 0;
     const float opacity = material.opacity * sampled.alpha;
-    if (material.is_glass != 0)
-    {
-        sampled.surface.opacity = opacity;
-        const float3 light = ReflectLight(lighting, sampled.surface, input.relative_position, to_viewer) + sampled.emissive;
-        const float coverage = GetCoverageOfGlass(sampled.surface, to_viewer);
-        return float4(AddFog(lighting, MakeFinite(light), coverage, input.relative_position), coverage);
-    }
+    sampled.surface.opacity = is_glass ? opacity : 1.0;
 
+    // The reflections of glass do not fade, so they already are as strong as they should be
     const float3 light = ReflectLight(lighting, sampled.surface, input.relative_position, to_viewer) + sampled.emissive;
-    return float4(AddFog(lighting, opacity * MakeFinite(light), opacity, input.relative_position), opacity);
+    const float3 seen_light = (is_glass ? 1.0 : opacity) * MakeFinite(light);
+    const float coverage = is_glass ? GetCoverageOfGlass(sampled.surface, to_viewer) : opacity;
+    return float4(AddFog(lighting, seen_light, coverage, input.relative_position), coverage);
 }
