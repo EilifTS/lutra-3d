@@ -14,6 +14,9 @@
 #include "shaders/SkyWeights.cs.h"
 #include "shaders/Tonemapping.ps.h"
 #include "shaders/Tonemapping.vs.h"
+#include "shaders/Transparent.ps.h"
+#include "shaders/Transparent.vs.h"
+#include "shaders/TransparentBack.ps.h"
 
 namespace l3d
 {
@@ -39,6 +42,26 @@ namespace l3d
 		return info;
 	}
 
+	static lgx::GraphicsPipelineInfo get_transparent_pipeline_info(bool is_back)
+	{
+		lgx::GraphicsPipelineInfo info{
+			.vs_code = Transparent_vs,
+			.ps_code = Transparent_ps,
+			.ds_info = { .depth_enabled = true, .depth_write_enabled = false },
+			.cull_back_faces = true,
+			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
+			.color_formats = { light_format },
+			.push_constant_size = sizeof(gpu::TransparentConstants),
+		};
+		if (is_back)
+		{
+			/* A pipeline can only leave out the backs of triangles, so this shader does it with the fronts */
+			info.ps_code = TransparentBack_ps;
+			info.cull_back_faces = false;
+		}
+		return info;
+	}
+
 	Renderer::Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format, PipelineCreation pipeline_creation)
 		: culling_pipeline(ctx, {
 			.cs_code = Culling_cs,
@@ -60,6 +83,8 @@ namespace l3d
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(gpu::LocalLightConstants),
 		}, pipeline_creation)
+		, transparent_back_pipeline(ctx, get_transparent_pipeline_info(true), pipeline_creation)
+		, transparent_front_pipeline(ctx, get_transparent_pipeline_info(false), pipeline_creation)
 		, tonemapping_pipeline(ctx, {
 			.vs_code = Tonemapping_vs,
 			.ps_code = Tonemapping_ps,
@@ -154,17 +179,18 @@ namespace l3d
 			for (u32 cascade = 0; cascade < gpu::cascade_count; cascade++)
 			{
 				const u32 view_index = gpu::first_cascade_view + cascade;
-				PickVisibleInstances(cmd_buf, scene, view_index);
+				PickVisibleInstances(cmd_buf, scene, scene.draws.Buffers(), view_index);
 				shadow_maps.BeginRendering(cmd_buf, cascade);
 				DrawVisibleInstances(cmd_buf, scene, view_index);
 				shadow_maps.EndRendering(cmd_buf, cascade);
 			}
 		}
 
-		PickVisibleInstances(cmd_buf, scene, gpu::camera_view);
+		PickVisibleInstances(cmd_buf, scene, scene.draws.Buffers(), gpu::camera_view);
 		RenderGeometry(cmd_buf, scene);
 		RenderSunAndSky(cmd_buf, scene.lighting.sky);
 		RenderLocalLights(cmd_buf, scene);
+		RenderTransparent(cmd_buf, scene, camera.position);
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
 
 		u32 light_texture = light.Index();
@@ -220,17 +246,17 @@ namespace l3d
 		cmd_buf.Barrier(lighting_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
 	}
 
-	void Renderer::PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index)
+	void Renderer::PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, DrawBuffers& draws, u32 view_index)
 	{
-		if (scene.draws.CandidateCount() == 0)
+		if (draws.CandidateCount() == 0)
 		{
 			return;
 		}
 
-		lgx::Buffer& draw_arguments = scene.draws.Arguments();
-		lgx::Buffer& visible_instances = scene.draws.VisibleInstances();
+		lgx::Buffer& draw_arguments = draws.Arguments();
+		lgx::Buffer& visible_instances = draws.VisibleInstances();
 		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::IndirectRead, lgx::ResourceUsage::TransferDst);
-		cmd_buf.CopyBuffer(scene.draws.EmptyArguments(), draw_arguments, scene.draws.DrawCount() * sizeof(lgx::DrawIndexedArguments));
+		cmd_buf.CopyBuffer(draws.EmptyArguments(), draw_arguments, draws.DrawCount() * sizeof(lgx::DrawIndexedArguments));
 		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ComputeReadWrite);
 		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeWrite);
 
@@ -242,24 +268,23 @@ namespace l3d
 			.view_index = view_index,
 			.plane_count = view_index == gpu::camera_view ? all_planes : all_but_the_near_plane,
 			.instance_buffer = scene.instance_transforms.Instances().Index(),
-			.candidate_buffer = scene.draws.Candidates().Index(),
-			.draw_box_buffer = scene.draws.Boxes().Index(),
+			.candidate_buffer = draws.Candidates().Index(),
+			.draw_box_buffer = draws.Boxes().Index(),
 			.draw_arguments_buffer = draw_arguments.Index(),
 			.visible_instance_buffer = visible_instances.Index(),
-			.candidate_count = scene.draws.CandidateCount(),
+			.candidate_count = draws.CandidateCount(),
 		};
 		cmd_buf.BindPipeline(culling_pipeline.Get());
 		cmd_buf.PushConstants(&constants, sizeof(constants));
-		cmd_buf.Dispatch((scene.draws.CandidateCount() + gpu::culling_group_size - 1) / gpu::culling_group_size, 1, 1);
+		cmd_buf.Dispatch((draws.CandidateCount() + gpu::culling_group_size - 1) / gpu::culling_group_size, 1, 1);
 
 		cmd_buf.Barrier(draw_arguments, lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::IndirectRead);
 		cmd_buf.Barrier(visible_instances, lgx::ResourceUsage::ComputeWrite, lgx::ResourceUsage::ShaderRead);
 	}
 
-	void Renderer::DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index)
+	gpu::GeometryConstants Renderer::GetGeometryConstants(Scene& scene, DrawBuffers& draws, u32 view_index)
 	{
-		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
-		const gpu::GeometryConstants constants{
+		return {
 			.view_buffer = view_buffer.Index(),
 			.view_index = view_index,
 			.position_buffer = scene.position_buffer.Current().Index(),
@@ -267,14 +292,20 @@ namespace l3d
 			.material_buffer = scene.material_buffer.Current().Index(),
 			.instance_buffer = scene.instance_transforms.Instances().Index(),
 			.previous_transform_buffer = scene.instance_transforms.PreviousTransforms().Index(),
-			.visible_instance_buffer = scene.draws.VisibleInstances().Index(),
+			.visible_instance_buffer = draws.VisibleInstances().Index(),
 		};
+	}
+
+	void Renderer::DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index)
+	{
+		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
+		const gpu::GeometryConstants constants = GetGeometryConstants(scene, scene.draws.Buffers(), view_index);
 
 		for (const InstanceDraws::Range& range : scene.draws.Ranges())
 		{
 			cmd_buf.BindPipeline(view_index == gpu::camera_view ? geometry_pipelines[range.surface_type.Index()].Get() : shadow_maps.GetPipeline(range.surface_type.is_cutout));
 			cmd_buf.PushConstants(&constants, sizeof(constants));
-			cmd_buf.DrawIndexedIndirect(scene.draws.Arguments(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
+			cmd_buf.DrawIndexedIndirect(scene.draws.Buffers().Arguments(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
 		}
 	}
 
@@ -353,6 +384,40 @@ namespace l3d
 		cmd_buf.BindPipeline(local_light_pipeline.Get());
 		cmd_buf.PushConstants(&constants, sizeof(constants));
 		cmd_buf.Draw(gpu::light_shape_vertex_count, scene.light_count);
+		cmd_buf.EndRendering();
+	}
+
+	void Renderer::RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position)
+	{
+		scene.transparent_draws.Sort(cmd_buf, scene.drawn_meshes, scene.instance_transforms, camera_position);
+		DrawBuffers& draws = scene.transparent_draws.Buffers();
+		if (draws.DrawCount() == 0)
+		{
+			return;
+		}
+
+		PickVisibleInstances(cmd_buf, scene, draws, gpu::camera_view);
+		const gpu::TransparentConstants constants{
+			.geometry = GetGeometryConstants(scene, draws, gpu::camera_view),
+			.lighting_buffer = lighting_buffer.Index(),
+			.light_buffer = scene.light_buffer.Current().Index(),
+			.light_count = scene.light_count,
+		};
+
+		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
+		cmd_buf.BeginRendering({
+			.color_targets = { { .view = light.DefaultView() } },
+			.depth_target = { .view = depth.DefaultView(), .is_read_only = true },
+			.width = Width(),
+			.height = Height(),
+		});
+		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
+		for (const TransparentDraws::Range& range : scene.transparent_draws.Ranges())
+		{
+			cmd_buf.BindPipeline(range.is_back ? transparent_back_pipeline.Get() : transparent_front_pipeline.Get());
+			cmd_buf.PushConstants(&constants, sizeof(constants));
+			cmd_buf.DrawIndexedIndirect(draws.Arguments(), range.draw_count, range.first_draw * sizeof(lgx::DrawIndexedArguments));
+		}
 		cmd_buf.EndRendering();
 	}
 

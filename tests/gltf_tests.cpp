@@ -240,6 +240,18 @@ TEST(Gltf, LoadGltf_WithAnAlphaMask_ComparesTheCutoffWithTheTextureTimesTheFacto
 	EXPECT_LT(rendered.At(0.25f, 0.0f).r, 100);
 }
 
+TEST(Gltf, LoadGltf_WithAlphaBlending_FadesByTheFactor)
+{
+	const TestFolder folder{};
+	const SquareFile file{ .material = R"({ "alphaMode": "BLEND", "pbrMetallicRoughness": { "baseColorFactor": [0.8, 0.4, 0.2, 0.5], "metallicFactor": 0 } })" };
+
+	const RenderedImage image = RenderGltf(file.WriteTo(folder));
+
+	const l3d::Material expected{ .base_color = { 0.8f, 0.4f, 0.2f }, .roughness = 1.0f, .transparency = l3d::Transparency::Fade, .opacity = 0.5f };
+	EXPECT_EQ(image.pixels, RenderSquare(expected).pixels);
+	EXPECT_NE(image.pixels, RenderSquare({ .base_color = { 0.8f, 0.4f, 0.2f }, .roughness = 1.0f }).pixels);
+}
+
 TEST(Gltf, LoadGltf_WithATextureThatIsUsedTwice_AddsItOnce)
 {
 	const TestFolder folder{};
@@ -291,16 +303,17 @@ TEST(Gltf, RemoveModel_RemovesEverythingThatWasAdded)
 TEST(Gltf, LoadGltf_WithUnsupportedFeatures_WarnsAboutEach)
 {
 	const TestFolder folder{};
+	WriteImage(folder, "image.png");
 	SceneWithoutRenderer test{};
 	const SquareFile file{
-		.material = R"({ "alphaMode": "BLEND" })",
+		.material = R"({ "emissiveTexture": { "index": 0, "texCoord": 1 } })",
 		.nodes = R"({ "mesh": 0, "scale": [-1, 1, 1] })",
 	};
 
 	const l3d::GltfResult result = l3d::LoadGltf(test.scene, file.WriteTo(folder));
 
 	ASSERT_TRUE(result.model.has_value()) << result.error;
-	for (const std::string& expected : { "Transparent materials", "Mirrored parts" })
+	for (const std::string& expected : { "Only the first set of texture coordinates", "Mirrored parts" })
 	{
 		EXPECT_TRUE(std::ranges::any_of(result.warnings, [&](const std::string& warning) { return warning.starts_with(expected); })) << expected;
 	}

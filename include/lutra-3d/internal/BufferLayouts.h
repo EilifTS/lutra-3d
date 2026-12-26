@@ -68,6 +68,11 @@ namespace l3d::gpu
 		float normal_scale;
 		float occlusion_strength;
 		float alpha_cutoff;
+
+		/* Only used with transparency */
+		float opacity;
+		uint is_glass;
+		uint2 unused;
 	};
 
 	/* From the axes of a mesh to those of the scene */

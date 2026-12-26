@@ -23,6 +23,9 @@ namespace l3d
 		void Add(u32 instance_index, const gpu::Transform& transform, u32 material_index, u32 previous_vertex_offset);
 		void Set(u32 instance_index, const gpu::Transform& transform);
 
+		/* Where it was last set to, which can be before the upload */
+		const gpu::Transform& Get(u32 instance_index) const { return instances[instance_index].transform; }
+
 		/* What was in this image until now becomes the last one */
 		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 

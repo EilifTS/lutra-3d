@@ -1,21 +1,11 @@
+#include "FiniteLight.hlsli"
 #include "FullscreenTriangle.hlsli"
 #include "LitSurface.hlsli"
 #include "PushConstants.h"
-#include "Sky.hlsli"
-#include "SunShadow.hlsli"
+#include "SurfaceLighting.hlsli"
 
 [[vk::push_constant]]
 LightingConstants constants;
-
-float3 ReflectSun(LightingParameters lighting, Surface surface, float3 relative_position, float3 to_viewer)
-{
-    const float3 without_shadow = ReflectDirectionalLight(surface, to_viewer, lighting.direction_to_sun, lighting.sun_illuminance);
-    if (all(without_shadow == 0.0))
-    {
-        return 0.0;
-    }
-    return without_shadow * GetSunVisibility(constants.view_buffer, lighting, relative_position, surface.normal);
-}
 
 // The share of the light that reaches a surface when some of it comes from what is around it, which then is taken to have the
 // same color. This is from "Practical Realtime Strategies for Accurate Indirect Occlusion" by Jimenez et al.
@@ -29,23 +19,21 @@ float3 AddBouncedLight(float visibility, float3 color)
 
 float3 ReflectSky(LightingParameters lighting, Surface surface, float3 to_viewer, float4 pixel_position)
 {
-    const float3 main_direction = GetMainReflection(surface, to_viewer);
-    const float3 reflected_light = GetBlurredSky(lighting, main_direction, surface.roughness);
-    const float3 diffuse_light = GetDiffuseSkylight(lighting, surface.normal);
+    const Skylight skylight = GetSkylight(lighting, surface, to_viewer);
     if (constants.occlusion_texture == no_texture)
     {
-        return surface.occlusion * ReflectSurroundings(surface, to_viewer, reflected_light, diffuse_light);
+        return surface.occlusion * ReflectSurroundings(surface, to_viewer, skylight.reflected, skylight.diffuse);
     }
 
     // What hides the sky is seen in the reflection instead, and is lit about as much as this surface
     const float2 visibility = lgx::textures_2d[constants.occlusion_texture].Load(int3(pixel_position.xy, 0)).rg;
-    const float3 visible_diffuse_light = AddBouncedLight(visibility.x, surface.base_color) * diffuse_light;
+    const float3 visible_diffuse_light = AddBouncedLight(visibility.x, surface.base_color) * skylight.diffuse;
     const float3 light_from_nearby = surface.base_color * visible_diffuse_light;
-    const float3 visible_reflected_light = lerp(light_from_nearby, reflected_light, visibility.y);
+    const float3 visible_reflected_light = lerp(light_from_nearby, skylight.reflected, visibility.y);
 
     // Textures and what is around a pixel often show the same creases, which would be too dark with both of them
-    const float3 darker_reflected_light = min(surface.occlusion * reflected_light, visible_reflected_light);
-    const float3 darker_diffuse_light = min(surface.occlusion * diffuse_light, visible_diffuse_light);
+    const float3 darker_reflected_light = min(surface.occlusion * skylight.reflected, visible_reflected_light);
+    const float3 darker_diffuse_light = min(surface.occlusion * skylight.diffuse, visible_diffuse_light);
     return ReflectSurroundings(surface, to_viewer, darker_reflected_light, darker_diffuse_light);
 }
 
@@ -66,7 +54,7 @@ float4 PS(FullscreenVertex input) : SV_Target0
 
     const Surface surface = LoadSurface(constants.textures, input.position);
     const float3 relative_position = ray * (lighting.near_plane / depth);
-    const float3 sunlight = ReflectSun(lighting, surface, relative_position, to_viewer);
+    const float3 sunlight = ReflectSun(constants.view_buffer, lighting, surface, relative_position, to_viewer);
     const float3 skylight = ReflectSky(lighting, surface, to_viewer, input.position);
-    return float4(sunlight + skylight, 0.0);
+    return float4(MakeFinite(sunlight + skylight), 0.0);
 }

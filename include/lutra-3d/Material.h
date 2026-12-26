@@ -1,5 +1,6 @@
 #pragma once
 #include <lutra-3d/Handle.h>
+#include <lutra-3d/Transparency.h>
 #include <lutra-math/Vector.h>
 
 namespace l3d
@@ -36,6 +37,14 @@ namespace l3d
 		/* Leaves out the parts where the alpha of the base color texture is lower than this, such as around leaves. Keep
 		   it at 0 for everything else, which is faster to draw. */
 		float alpha_cutoff{ 0.0f };
+
+		/* Transparent things are drawn from back to front, sorted by their middle. So those that go through each other, or are
+		   much larger than what is near them, can look wrong. They take longer to draw, and cast no shadows. */
+		Transparency transparency{ Transparency::None };
+
+		/* From invisible at 0 to nothing shining through at 1, times the alpha of the base color texture. It has no effect
+		   without transparency. */
+		float opacity{ 1.0f };
 
 		/* Also shows the back of triangles */
 		bool double_sided{ false };

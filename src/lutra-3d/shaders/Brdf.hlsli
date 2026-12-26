@@ -12,11 +12,14 @@ struct Surface
 
     // How much of the light from the surroundings reaches it
     float occlusion;
+
+    // How much of the light that gets into it comes out again on this side. The rest goes through it.
+    float opacity;
 };
 
 float3 DiffuseColor(Surface surface)
 {
-    return surface.base_color * (1.0 - surface.metallic);
+    return surface.opacity * surface.base_color * (1.0 - surface.metallic);
 }
 
 // What is reflected when looking straight at the surface
@@ -79,22 +82,37 @@ float3 GetMainReflection(Surface surface, float3 to_viewer)
     return normalize(lerp(surface.normal, reflect(-to_viewer, surface.normal), share_of_mirror));
 }
 
-// The light that is reflected to the viewer from everywhere around the surface. Light that bounces several times within a
-// rough surface is included, as in "A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting" by Carmelo
-// Fdez-Aguera, so that a white surface is exactly as bright as surroundings with the same color everywhere.
-float3 ReflectSurroundings(Surface surface, float3 to_viewer, float3 reflected_light, float3 diffuse_light)
+// The shares of the light from everywhere around a surface that are reflected before they get into it
+struct SpecularShares
+{
+    float3 single_bounce;
+
+    // What bounces several times within a rough surface, as in "A Multiple-Scattering Microfacet Model for Real-Time
+    // Image-based Lighting" by Carmelo Fdez-Aguera
+    float3 more_bounces;
+};
+
+SpecularShares GetSpecularShares(Surface surface, float3 to_viewer)
 {
     const float n_dot_v = saturate(dot(surface.normal, to_viewer));
     const float2 scale_and_offset = IntegrateEnvironmentBrdf(surface.roughness, n_dot_v);
     const float3 specular_color = SpecularColor(surface);
 
-    const float3 single_bounce = specular_color * scale_and_offset.x + scale_and_offset.y;
+    SpecularShares shares;
+    shares.single_bounce = specular_color * scale_and_offset.x + scale_and_offset.y;
     const float missing_energy = 1.0 - (scale_and_offset.x + scale_and_offset.y);
     const float3 average_fresnel = specular_color + (1.0 - specular_color) / 21.0;
-    const float3 more_bounces = single_bounce * average_fresnel / (1.0 - average_fresnel * missing_energy) * missing_energy;
+    shares.more_bounces = shares.single_bounce * average_fresnel / (1.0 - average_fresnel * missing_energy) * missing_energy;
+    return shares;
+}
 
-    const float3 diffuse = (1.0 - single_bounce - more_bounces) * DiffuseColor(surface);
-    return single_bounce * reflected_light + (more_bounces + diffuse) * diffuse_light;
+// The light that is reflected to the viewer from everywhere around the surface. No light is lost, so a white surface is
+// exactly as bright as surroundings with the same color everywhere.
+float3 ReflectSurroundings(Surface surface, float3 to_viewer, float3 reflected_light, float3 diffuse_light)
+{
+    const SpecularShares specular = GetSpecularShares(surface, to_viewer);
+    const float3 diffuse = (1.0 - specular.single_bounce - specular.more_bounces) * DiffuseColor(surface);
+    return specular.single_bounce * reflected_light + (specular.more_bounces + diffuse) * diffuse_light;
 }
 
 #endif

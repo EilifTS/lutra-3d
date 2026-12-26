@@ -64,6 +64,14 @@ namespace l3d::gpu
 		uint visible_instance_buffer;
 	};
 
+	struct TransparentConstants
+	{
+		GeometryConstants geometry;
+		uint lighting_buffer;
+		uint light_buffer;
+		uint light_count;
+	};
+
 	/* What the instances were drawn to */
 	struct GeometryTextures
 	{

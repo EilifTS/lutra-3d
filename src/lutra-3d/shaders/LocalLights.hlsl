@@ -1,10 +1,10 @@
+#include "FiniteLight.hlsli"
 #include "LitSurface.hlsli"
 #include "PushConstants.h"
+#include "SurfaceLighting.hlsli"
 
 // Draws a shape around everything that a light can reach. Only its far side is drawn, since the camera can be inside of it,
 // and only where that is behind a surface. Every pixel is covered at most once, as the shape is convex.
-
-LGX_STORAGE_BUFFERS StructuredBuffer<LocalLight> light_buffers[];
 
 [[vk::push_constant]]
 LocalLightConstants constants;
@@ -70,15 +70,6 @@ LightVertex VS(uint vertex_id : SV_VertexID, uint light_index : SV_InstanceID)
     return output;
 }
 
-// How much light reaches a surface that faces the light
-float3 GetIlluminance(LocalLight light, float distance, float3 direction_from_light)
-{
-    const float share_of_range = distance / light.range;
-    const float fade_at_range = saturate(1.0 - pow(share_of_range, 4.0));
-    const float cone = saturate(dot(direction_from_light, light.direction) * light.cone_scale + light.cone_offset);
-    return light.intensity * (fade_at_range * fade_at_range * cone * cone / (distance * distance));
-}
-
 // Added to what is already in the target
 float4 PS(LightVertex input) : SV_Target0
 {
@@ -92,21 +83,13 @@ float4 PS(LightVertex input) : SV_Target0
     const float3 relative_position = ray * (lighting.near_plane / LoadDepth(constants.textures, input.position));
     const float3 position_from_light = relative_position - (light.position - camera_position);
 
-    // Keeps the light from getting infinitely bright
-    const float smallest_distance = 0.01;
-    const float distance = max(length(position_from_light), smallest_distance);
-    if (distance >= light.range)
-    {
-        discard;
-    }
-
-    const float3 direction_from_light = position_from_light / distance;
-    const float3 illuminance = GetIlluminance(light, distance, direction_from_light);
+    float3 direction_from_light;
+    const float3 illuminance = GetLocalLight(light, position_from_light, direction_from_light);
     if (all(illuminance == 0.0))
     {
         discard;
     }
 
     const Surface surface = LoadSurface(constants.textures, input.position);
-    return float4(ReflectDirectionalLight(surface, -normalize(ray), -direction_from_light, illuminance), 0.0);
+    return float4(MakeFinite(ReflectDirectionalLight(surface, -normalize(ray), -direction_from_light, illuminance)), 0.0);
 }

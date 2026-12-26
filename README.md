@@ -159,6 +159,21 @@ scene.SetLight(lamp, l3d::PointLight{ .position = { 1.0f, 2.0f, 0.0f } });
 
 They do not cast shadows. How long a light takes depends on how much of the view its `range` covers.
 
+Materials can let through what is behind them, by an `opacity` from 0 to 1 that is multiplied with the alpha of their base
+color texture:
+
+```cpp
+const l3d::MaterialHandle window = scene.AddMaterial({ .base_color = { 0.6f, 0.8f, 0.7f }, .roughness = 0.05f, .transparency = l3d::Transparency::Glass, .opacity = 0.2f });
+const l3d::MaterialHandle ghost = scene.AddMaterial({ .transparency = l3d::Transparency::Fade, .opacity = 0.5f });
+```
+
+The reflections of `Glass` stay as strong whatever its opacity is, while everything fades with `Fade`. Use an `alpha_cutoff`
+instead for leaves and fences, which is faster and casts shadows. Transparent things cast none, and have no ambient occlusion.
+
+They are drawn from back to front, sorted by how far the middle of each instance is from the camera. So those that go through
+each other can look wrong, and so can very large ones, which are best split into several instances. Each layer is lit for
+itself by every light in the scene, so many of them on top of each other take long.
+
 `samples/sample1.cpp` is a complete program.
 
 ## Loading glTF files
@@ -208,7 +223,7 @@ for (size_t i = 0; i < instances.size(); i++)
 }
 ```
 
-Transparency and morph targets are among what is not supported yet. `result.warnings` tells what a file has that is not shown
+Morph targets are among what is not supported yet. `result.warnings` tells what a file has that is not shown
 as it should be.
 
 To look at a file, run the sample `gltf-viewer <path to a file>`. With the path to an `.hdr` file after that, it is

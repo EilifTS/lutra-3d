@@ -4,6 +4,7 @@
 #include <lutra-3d/Scene.h>
 #include <lutra-3d/internal/AmbientOcclusion.h>
 #include <lutra-3d/internal/Bloom.h>
+#include <lutra-3d/internal/DrawBuffers.h>
 #include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-3d/internal/ShadowMaps.h>
 #include <lutra-3d/internal/SurfaceType.h>
@@ -19,6 +20,11 @@
 
 namespace l3d
 {
+	namespace gpu
+	{
+		struct GeometryConstants;
+	}
+
 	enum class Antialiasing
 	{
 		None,
@@ -28,8 +34,8 @@ namespace l3d
 		Temporal,
 	};
 
-	/* Draws scenes with deferred shading. Without antialiasing it can be used several times in a frame, for more scenes or
-	   cameras. */
+	/* Draws scenes with deferred shading, and then what is transparent in them. Without antialiasing it can be used several
+	   times in a frame, for more scenes or cameras. */
 	class Renderer
 	{
 	public:
@@ -58,19 +64,23 @@ namespace l3d
 		void UploadViews(lgx::CommandBuffer& cmd_buf, const Camera& camera, const Sun& sun, const Sky& sky, const gpu::Environment& environment);
 
 		/* The camera is the first view, and the shadow maps are those after it */
-		void PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index);
+		void PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, DrawBuffers& draws, u32 view_index);
+		gpu::GeometryConstants GetGeometryConstants(Scene& scene, DrawBuffers& draws, u32 view_index);
 		void DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, u32 view_index);
 		void RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderSunAndSky(lgx::CommandBuffer& cmd_buf, const Sky& sky);
 		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);
+		void RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
 		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target);
 
 		LazyComputePipeline culling_pipeline{};
 
-		/* One for each SurfaceType */
+		/* One for each SurfaceType that is not transparent */
 		std::array<LazyGraphicsPipeline, SurfaceType::count> geometry_pipelines{};
 		LazyGraphicsPipeline lighting_pipeline{};
 		LazyGraphicsPipeline local_light_pipeline{};
+		LazyGraphicsPipeline transparent_back_pipeline{};
+		LazyGraphicsPipeline transparent_front_pipeline{};
 		LazyGraphicsPipeline tonemapping_pipeline{};
 		bool is_target_srgb{};
 

@@ -20,6 +20,7 @@ LGX_STORAGE_BUFFERS StructuredBuffer<Instance> instance_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<Transform> transform_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<uint> index_buffers[];
 LGX_STORAGE_BUFFERS StructuredBuffer<View> view_buffers[];
+LGX_STORAGE_BUFFERS StructuredBuffer<LocalLight> light_buffers[];
 
 float3x3 GetRotationAndScale(Transform transform)
 {

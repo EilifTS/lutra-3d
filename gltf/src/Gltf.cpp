@@ -715,10 +715,6 @@ namespace l3d
 		{
 			Warn("The extension KHR_materials_pbrSpecularGlossiness is not supported, so some materials look wrong");
 		}
-		if (gltf_material->alpha_mode == cgltf_alpha_mode_blend)
-		{
-			Warn("Transparent materials are not supported, and are shown as if they were not transparent");
-		}
 
 		const cgltf_pbr_metallic_roughness& surface = gltf_material->pbr_metallic_roughness;
 		const float* const base_color = surface.base_color_factor;
@@ -743,6 +739,11 @@ namespace l3d
 		{
 			/* glTF compares it with the alpha of the texture times this one, while Material only has that of the texture */
 			material.alpha_cutoff = gltf_material->alpha_cutoff / base_color[3];
+		}
+		if (gltf_material->alpha_mode == cgltf_alpha_mode_blend)
+		{
+			material.transparency = Transparency::Fade;
+			material.opacity = base_color[3];
 		}
 		return material;
 	}

@@ -16,6 +16,7 @@
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
 #include <lutra-3d/internal/SurfaceType.h>
+#include <lutra-3d/internal/TransparentDraws.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
 #include <lutra-gfx/HdrImage.h>
@@ -238,7 +239,9 @@ namespace l3d
 		std::vector<InstanceDraws::Instance> drawn_instances{};
 		std::vector<u8> is_skinned_by_mesh{};
 		std::vector<SurfaceType> surface_type_by_material{};
+		std::vector<InstanceDraws::Instance> transparent_instances{};
 		InstanceDraws draws;
+		TransparentDraws transparent_draws;
 
 		GrowingBuffer light_buffer;
 		u32 light_count{};

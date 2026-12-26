@@ -23,6 +23,7 @@ namespace l3d
 		, instance_transforms(ctx, pipeline_creation)
 		, skinning(ctx, pipeline_creation)
 		, draws(ctx)
+		, transparent_draws(ctx)
 		, light_buffer(ctx, initial_light_count * sizeof(gpu::LocalLight), lgx::ResourceUsage::ShaderRead)
 	{
 	}
@@ -311,7 +312,11 @@ namespace l3d
 
 	static SurfaceType get_surface_type(const Material& material)
 	{
-		return { .is_cutout = material.alpha_cutoff > 0.0f, .is_double_sided = material.double_sided };
+		return {
+			.is_cutout = material.alpha_cutoff > 0.0f,
+			.is_double_sided = material.double_sided,
+			.is_transparent = material.transparency != Transparency::None,
+		};
 	}
 
 	void Scene::SetMaterial(MaterialHandle material, const Material& value)
@@ -326,7 +331,7 @@ namespace l3d
 			textures.Get(texture).material_count--;
 		}
 
-		if (get_surface_type(value).Index() != get_surface_type(stored_material.material).Index())
+		if (get_surface_type(value) != get_surface_type(stored_material.material))
 		{
 			are_draws_outdated = true;
 		}
@@ -431,7 +436,7 @@ namespace l3d
 			&material_buffer,
 			&light_buffer,
 		};
-		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || instance_transforms.HasOutgrownBuffer() || skinning.HasOutgrownBuffer() || draws.HasOutgrownBuffer();
+		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || instance_transforms.HasOutgrownBuffer() || skinning.HasOutgrownBuffer() || draws.Buffers().HasOutgrownBuffer() || transparent_draws.Buffers().HasOutgrownBuffer();
 		if (has_outgrown_buffer || !removed_textures.empty())
 		{
 			ctx.WaitIdle();
@@ -439,7 +444,8 @@ namespace l3d
 			std::ranges::for_each(buffers, [](GrowingBuffer* buffer) { buffer->DestroyOutgrownBuffer(); });
 			instance_transforms.DestroyOutgrownBuffers();
 			skinning.DestroyOutgrownBuffers();
-			draws.DestroyOutgrownBuffers();
+			draws.Buffers().DestroyOutgrownBuffers();
+			transparent_draws.Buffers().DestroyOutgrownBuffers();
 		}
 
 		UploadTextures(ctx, cmd_buf);
@@ -609,6 +615,8 @@ namespace l3d
 					.normal_scale = material.normal_scale,
 					.occlusion_strength = material.occlusion_strength,
 					.alpha_cutoff = material.alpha_cutoff,
+					.opacity = material.opacity,
+					.is_glass = material.transparency == Transparency::Glass ? 1u : 0u,
 				};
 			});
 	}
@@ -637,7 +645,7 @@ namespace l3d
 				drawn_meshes[drawn_mesh].box = skinned_instance.box;
 				drawn_mesh++;
 			}
-			draws.UploadBoxes(ctx, cmd_buf, drawn_meshes);
+			draws.UploadBoxes(cmd_buf, drawn_meshes);
 		}
 		are_draws_outdated = false;
 		are_boxes_outdated = false;
@@ -647,6 +655,7 @@ namespace l3d
 	{
 		drawn_meshes.clear();
 		drawn_instances.clear();
+		transparent_instances.clear();
 
 		surface_type_by_material.assign(materials.SlotCount(), {});
 		for (u32 material_index = 0; material_index < materials.SlotCount(); material_index++)
@@ -663,10 +672,11 @@ namespace l3d
 		{
 			const StoredInstance& instance = *instances.Find(skinned_instance.instance_index);
 			const StoredMesh& mesh = meshes.Get(instance.mesh);
-			drawn_instances.push_back({
+			const SurfaceType surface_type = surface_type_by_material[instance.material.index];
+			(surface_type.is_transparent ? transparent_instances : drawn_instances).push_back({
 				.instance_index = skinned_instance.instance_index,
 				.mesh_index = static_cast<u32>(drawn_meshes.size()),
-				.surface_type = surface_type_by_material[instance.material.index],
+				.surface_type = surface_type,
 			});
 			drawn_meshes.push_back({
 				.first_vertex = skinned_instance.first_vertex,
@@ -702,14 +712,16 @@ namespace l3d
 				continue;
 			}
 
-			drawn_instances.push_back({
+			const SurfaceType surface_type = surface_type_by_material[instance->material.index];
+			(surface_type.is_transparent ? transparent_instances : drawn_instances).push_back({
 				.instance_index = instance_index,
 				.mesh_index = skinned_instance_count + instance->mesh.index,
-				.surface_type = surface_type_by_material[instance->material.index],
+				.surface_type = surface_type,
 			});
 		}
 
 		draws.Upload(ctx, cmd_buf, drawn_meshes, drawn_instances);
+		transparent_draws.Set(ctx, transparent_instances);
 	}
 
 	void Scene::UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
@@ -724,6 +736,6 @@ namespace l3d
 
 	u32 Scene::CountDrawnInstances(lgx::GraphicsContext& ctx)
 	{
-		return draws.CountVisibleInstances(ctx);
+		return draws.CountVisibleInstances(ctx) + transparent_draws.CountVisibleInstances(ctx);
 	}
 }

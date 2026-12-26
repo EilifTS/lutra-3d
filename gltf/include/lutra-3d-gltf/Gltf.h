@@ -24,7 +24,7 @@ namespace l3d
 	/* Loads a .gltf or .glb file with PNG or JPG images. Only use it for files that you trust.
 
 	   Models have the pose that they have in the file. Animations are only read, since playing them is up to the program.
-	   Transparency, morph targets and mirrored parts are not supported, which gives warnings. */
+	   Morph targets and mirrored parts are not supported, which gives warnings. */
 	[[nodiscard]] GltfResult LoadGltf(Scene& scene, const std::string& path);
 
 	/* Adds all the parts of the model as they are in the file, each with this transform on top of its own. The instances are
