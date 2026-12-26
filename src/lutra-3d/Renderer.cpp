@@ -392,8 +392,8 @@ namespace l3d
 		return {
 			.view_buffer = view.buffer,
 			.view_index = view.index,
-			.position_buffer = scene.position_buffer.Current().Index(),
-			.attribute_buffer = scene.attribute_buffer.Current().Index(),
+			.position_buffer = scene.mesh_buffers.Positions().Index(),
+			.attribute_buffer = scene.mesh_buffers.Attributes().Index(),
 			.material_buffer = scene.material_buffer.Current().Index(),
 			.instance_buffer = scene.instance_transforms.Instances().Index(),
 			.previous_transform_buffer = scene.instance_transforms.PreviousTransforms().Index(),
@@ -416,7 +416,7 @@ namespace l3d
 
 	void Renderer::DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, const DrawnView& view)
 	{
-		cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
+		cmd_buf.BindIndexBuffer(scene.mesh_buffers.Indices(), lgx::IndexFormat::U32);
 		const gpu::GeometryConstants constants = GetGeometryConstants(scene, scene.draws.Buffers(), view);
 
 		for (const InstanceDraws::Range& range : scene.draws.Ranges())
@@ -540,7 +540,7 @@ namespace l3d
 
 	void Renderer::RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera)
 	{
-		scene.transparent_draws.Sort(cmd_buf, scene.drawn_meshes, scene.instance_transforms, scene.particle_buffers, CreateStillView(camera));
+		scene.transparent_draws.Sort(cmd_buf, scene.drawn_instances.Meshes(), scene.instance_transforms, scene.particle_buffers, CreateStillView(camera));
 		if (scene.transparent_draws.Ranges().empty())
 		{
 			return;
@@ -584,7 +584,7 @@ namespace l3d
 			}
 			cmd_buf.BindPipeline(range.kind == TransparentDraws::Kind::Back ? transparent_back_pipeline.Get() : transparent_front_pipeline.Get());
 			cmd_buf.PushConstants(&constants, sizeof(constants));
-			cmd_buf.BindIndexBuffer(scene.index_buffer.Current(), lgx::IndexFormat::U32);
+			cmd_buf.BindIndexBuffer(scene.mesh_buffers.Indices(), lgx::IndexFormat::U32);
 			cmd_buf.DrawIndexedIndirect(draws.Arguments(), range.count, range.first * sizeof(lgx::DrawIndexedArguments));
 		}
 		cmd_buf.EndRendering();

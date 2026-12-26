@@ -1,6 +1,6 @@
 #include <lutra-3d/Scene.h>
-#include <lutra-3d/internal/BoxAround.h>
 #include <lutra-3d/internal/FatalError.h>
+#include <lutra-3d/internal/GpuConversions.h>
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -8,17 +8,15 @@
 #include <string>
 #include <utility>
 
+#include "ChangedElements.h"
+
 namespace l3d
 {
-	static constexpr u64 initial_vertex_count = 1 << 16;
-	static constexpr u64 initial_index_count = 1 << 18;
 	static constexpr u64 initial_material_count = 1 << 8;
 	static constexpr u64 initial_light_count = 1 << 8;
 
 	Scene::Scene(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
-		: position_buffer(ctx, initial_vertex_count * sizeof(gpu::VertexPosition), lgx::ResourceUsage::ShaderRead)
-		, attribute_buffer(ctx, initial_vertex_count * sizeof(gpu::VertexAttributes), lgx::ResourceUsage::ShaderRead)
-		, index_buffer(ctx, initial_index_count * sizeof(u32), lgx::ResourceUsage::IndexRead)
+		: mesh_buffers(ctx)
 		, material_buffer(ctx, initial_material_count * sizeof(gpu::Material), lgx::ResourceUsage::ShaderRead)
 		, environment_filter(ctx, pipeline_creation)
 		, instance_transforms(ctx, pipeline_creation)
@@ -40,63 +38,9 @@ namespace l3d
 		return handle;
 	}
 
-	static u32 pack_snorm16(float value)
-	{
-		constexpr float largest_snorm16 = 32767.0f;
-		return static_cast<u16>(static_cast<s16>(std::lround(std::clamp(value, -1.0f, 1.0f) * largest_snorm16)));
-	}
-
-	/* Two 16 bit coordinates on an octahedron that is folded out into a square. DecodeOctahedral of Octahedral.hlsli is
-	   the opposite. */
-	static u32 pack_octahedral(const lma::vec3& normal)
-	{
-		const lma::vec3 on_octahedron = normal / (std::abs(normal.x()) + std::abs(normal.y()) + std::abs(normal.z()));
-		float x = on_octahedron.x();
-		float y = on_octahedron.y();
-		if (on_octahedron.z() < 0.0f)
-		{
-			x = std::copysign(1.0f - std::abs(on_octahedron.y()), on_octahedron.x());
-			y = std::copysign(1.0f - std::abs(on_octahedron.x()), on_octahedron.y());
-		}
-		return pack_snorm16(x) | (pack_snorm16(y) << 16);
-	}
-
 	MeshHandle Scene::AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices)
 	{
-		Require(!indices.empty() && indices.size() % 3 == 0, "The indices of a mesh do not make up triangles");
-		Require(std::ranges::max(indices) < vertices.size(), "A mesh has an index without a vertex");
-
-		MeshUpload upload{};
-		BoxAround box_around{};
-		upload.positions.reserve(vertices.size());
-		upload.attributes.reserve(vertices.size());
-		for (const Vertex& vertex : vertices)
-		{
-			const lma::vec3& position = vertex.position;
-			upload.positions.push_back({ .coordinates = { position.x(), position.y(), position.z() } });
-			upload.attributes.push_back({
-				.octahedral_normal = pack_octahedral(vertex.normal),
-				.texture_coordinates = { vertex.texture_coordinates.x(), vertex.texture_coordinates.y() },
-			});
-			box_around.Add(position);
-		}
-
-		/* LutraGFX sees the triangles that go clockwise as the front */
-		upload.indices.assign(indices.begin(), indices.end());
-		for (size_t i = 0; i < upload.indices.size(); i += 3)
-		{
-			std::swap(upload.indices[i + 1], upload.indices[i + 2]);
-		}
-
-		upload.mesh = meshes.Add({
-			.first_vertex = vertex_ranges.Allocate(vertices.size()),
-			.vertex_count = static_cast<u32>(vertices.size()),
-			.first_index = index_ranges.Allocate(indices.size()),
-			.index_count = static_cast<u32>(indices.size()),
-			.box = box_around.ToBox(),
-		});
-		pending_meshes.push_back(std::move(upload));
-		return pending_meshes.back().mesh;
+		return meshes.Add({ .geometry = mesh_buffers.Add(vertices, indices) });
 	}
 
 	MeshHandle Scene::AddMesh(std::span<const Vertex> vertices, std::span<const u32> indices, std::span<const JointWeights> joint_weights)
@@ -104,7 +48,7 @@ namespace l3d
 		const MeshHandle mesh = AddMesh(vertices, indices);
 		StoredMesh& stored_mesh = meshes.Get(mesh);
 		stored_mesh.is_skinned = true;
-		skinning.AddMesh(mesh.index, static_cast<u32>(stored_mesh.first_vertex), vertices, joint_weights);
+		skinning.AddMesh(mesh.index, static_cast<u32>(stored_mesh.geometry.first_vertex), vertices, joint_weights);
 		return mesh;
 	}
 
@@ -152,10 +96,10 @@ namespace l3d
 		const InstanceHandle handle = instances.Add({ .mesh = instance.mesh, .material = instance.material });
 		if (mesh.is_skinned)
 		{
-			const u64 first_vertex = vertex_ranges.Allocate(u64(Skinning::vertices_per_mesh_vertex) * mesh.vertex_count);
+			const u64 first_vertex = mesh_buffers.AllocateVertices(u64(Skinning::vertices_per_mesh_vertex) * mesh.geometry.vertex_count);
 			skinning.AddInstance(handle.index, instance.mesh.index, static_cast<u32>(first_vertex));
 		}
-		instance_transforms.Add(handle.index, CreateGpuTransform(instance.transform), instance.material.index, mesh.is_skinned ? mesh.vertex_count : 0);
+		instance_transforms.Add(handle.index, CreateGpuTransform(instance.transform), instance.material.index, mesh.is_skinned ? mesh.geometry.vertex_count : 0);
 		are_draws_outdated = true;
 		return handle;
 	}
@@ -169,55 +113,6 @@ namespace l3d
 			handles.push_back(AddInstance(instance));
 		}
 		return handles;
-	}
-
-	template <typename LightType>
-	static void require_valid_reach(const LightType& light)
-	{
-		Require(light.range > 0.0f, "The range of a light has to be more than 0");
-		Require(!light.casts_shadows || (light.shadow_start > 0.0f && light.shadow_start < light.range), "The shadows of a light have to start between it and its range");
-	}
-
-	gpu::LocalLight Scene::CreateGpuLight(const PointLight& light)
-	{
-		require_valid_reach(light);
-
-		return {
-			.position = light.position,
-			.range = light.range,
-			.intensity = light.intensity,
-			.cone_offset = 1.0f,
-			.shadow_view_count = light.casts_shadows ? gpu::cube_side_count : 0,
-			.shadow_start = light.shadow_start,
-		};
-	}
-
-	gpu::LocalLight Scene::CreateGpuLight(const SpotLight& light)
-	{
-		constexpr float largest_angle = 90.01f;
-		require_valid_reach(light);
-		Require(light.inner_angle.angle <= light.outer_angle.angle, "The inner angle of a spot light is larger than the outer one");
-		Require(light.outer_angle.ToDegrees() <= largest_angle, "The outer angle of a spot light is more than 90 degrees");
-
-		constexpr float smallest_cosine_difference = 1e-4f;
-		const float inner_cosine = std::cos(light.inner_angle.ToRadians());
-		const float outer_cosine = std::cos(light.outer_angle.ToRadians());
-
-		/* The texels of a single shadow map would get too large in the middle of a wider cone */
-		constexpr float widest_single_view = 60.01f;
-		const u32 view_count = light.outer_angle.ToDegrees() <= widest_single_view ? 1 : gpu::cube_side_count;
-
-		const float cone_scale = 1.0f / std::max(inner_cosine - outer_cosine, smallest_cosine_difference);
-		return {
-			.position = light.position,
-			.range = light.range,
-			.intensity = light.intensity,
-			.cone_scale = cone_scale,
-			.direction = light.direction.GetNormalized(),
-			.cone_offset = -outer_cosine * cone_scale,
-			.shadow_view_count = light.casts_shadows ? view_count : 0,
-			.shadow_start = light.shadow_start,
-		};
 	}
 
 	LightHandle Scene::AddLight(const PointLight& light)
@@ -286,9 +181,7 @@ namespace l3d
 		const StoredMesh& stored_mesh = meshes.Get(mesh);
 		require_unused("mesh", stored_mesh.instance_count, "instances");
 
-		vertex_ranges.Free(stored_mesh.first_vertex, stored_mesh.vertex_count);
-		index_ranges.Free(stored_mesh.first_index, stored_mesh.index_count);
-		std::erase_if(pending_meshes, [mesh](const MeshUpload& upload) { return upload.mesh == mesh; });
+		mesh_buffers.Remove(stored_mesh.geometry);
 		if (stored_mesh.is_skinned)
 		{
 			skinning.RemoveMesh(mesh.index);
@@ -317,7 +210,7 @@ namespace l3d
 
 		if (mesh.is_skinned)
 		{
-			vertex_ranges.Free(skinning.GetInstance(instance.index).first_vertex, u64(Skinning::vertices_per_mesh_vertex) * mesh.vertex_count);
+			mesh_buffers.FreeVertices(skinning.GetInstance(instance.index).first_vertex, u64(Skinning::vertices_per_mesh_vertex) * mesh.geometry.vertex_count);
 			skinning.RemoveInstance(instance.index);
 		}
 		instances.Remove(instance);
@@ -357,15 +250,6 @@ namespace l3d
 		particle_looks.Remove(look);
 	}
 
-	static SurfaceType get_surface_type(const Material& material)
-	{
-		return {
-			.is_cutout = material.alpha_cutoff > 0.0f,
-			.is_double_sided = material.double_sided,
-			.is_transparent = material.transparency != Transparency::None,
-		};
-	}
-
 	void Scene::SetMaterial(MaterialHandle material, const Material& value)
 	{
 		StoredMaterial& stored_material = materials.Get(material);
@@ -378,7 +262,7 @@ namespace l3d
 			textures.Get(texture).material_count--;
 		}
 
-		if (get_surface_type(value) != get_surface_type(stored_material.material))
+		if (GetSurfaceType(value) != GetSurfaceType(stored_material.material))
 		{
 			are_draws_outdated = true;
 		}
@@ -496,10 +380,10 @@ namespace l3d
 
 		UploadTextures(ctx, cmd_buf);
 		UploadEnvironments(ctx, cmd_buf);
-		UploadMeshes(ctx, cmd_buf);
+		mesh_buffers.Upload(ctx, cmd_buf, retired);
 		UploadMaterials(ctx, cmd_buf);
 		instance_transforms.Upload(ctx, cmd_buf, retired);
-		skinning.Upload(ctx, cmd_buf, retired, position_buffer.Current(), attribute_buffer.Current());
+		skinning.Upload(ctx, cmd_buf, retired, mesh_buffers.Positions(), mesh_buffers.Attributes());
 		UploadDraws(ctx, cmd_buf);
 		UploadLights(ctx, cmd_buf);
 		UploadParticles(ctx, cmd_buf);
@@ -559,73 +443,6 @@ namespace l3d
 		};
 	}
 
-	void Scene::UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
-	{
-		/* Skinned instances need room for their vertices too, without an upload */
-		const u64 positions_size = vertex_ranges.Capacity() * sizeof(gpu::VertexPosition);
-		const u64 attributes_size = vertex_ranges.Capacity() * sizeof(gpu::VertexAttributes);
-		const bool has_room = positions_size <= position_buffer.Current().Size() && attributes_size <= attribute_buffer.Current().Size();
-		if (pending_meshes.empty() && has_room)
-		{
-			return;
-		}
-
-		position_buffer.BeginWrites(ctx, cmd_buf, retired, positions_size);
-		attribute_buffer.BeginWrites(ctx, cmd_buf, retired, attributes_size);
-		index_buffer.BeginWrites(ctx, cmd_buf, retired, index_ranges.Capacity() * sizeof(u32));
-		for (const MeshUpload& upload : pending_meshes)
-		{
-			const StoredMesh& mesh = meshes.Get(upload.mesh);
-			position_buffer.Write(cmd_buf, upload.positions.data(), upload.positions.size() * sizeof(gpu::VertexPosition), mesh.first_vertex * sizeof(gpu::VertexPosition));
-			attribute_buffer.Write(cmd_buf, upload.attributes.data(), upload.attributes.size() * sizeof(gpu::VertexAttributes), mesh.first_vertex * sizeof(gpu::VertexAttributes));
-			index_buffer.Write(cmd_buf, upload.indices.data(), upload.indices.size() * sizeof(u32), mesh.first_index * sizeof(u32));
-		}
-		position_buffer.EndWrites(cmd_buf);
-		attribute_buffer.EndWrites(cmd_buf);
-		index_buffer.EndWrites(cmd_buf);
-
-		pending_meshes.clear();
-	}
-
-	static void sort_without_duplicates(std::vector<u32>& indices)
-	{
-		std::ranges::sort(indices);
-		indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
-	}
-
-	/* Uploads the elements at the changed indices, with one copy for each run of indices that follow each other. Clears
-	   the changed indices. */
-	template <typename CreateElement>
-	static void upload_changed(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, GrowingBuffer& buffer, u32 element_count, std::vector<u32>& changed_indices, const CreateElement& create_element)
-	{
-		if (changed_indices.empty())
-		{
-			return;
-		}
-		sort_without_duplicates(changed_indices);
-
-		using Element = decltype(create_element(u32{}));
-		std::vector<Element> elements{};
-		elements.reserve(changed_indices.size());
-
-		buffer.BeginWrites(ctx, cmd_buf, retired, element_count * sizeof(Element));
-		for (size_t i = 0; i < changed_indices.size(); i++)
-		{
-			elements.push_back(create_element(changed_indices[i]));
-
-			const bool is_end_of_run = i + 1 == changed_indices.size() || changed_indices[i + 1] != changed_indices[i] + 1;
-			if (is_end_of_run)
-			{
-				const u64 first_index = changed_indices[i] + 1 - elements.size();
-				buffer.Write(cmd_buf, elements.data(), elements.size() * sizeof(Element), first_index * sizeof(Element));
-				elements.clear();
-			}
-		}
-		buffer.EndWrites(cmd_buf);
-
-		changed_indices.clear();
-	}
-
 	u32 Scene::PackTexture(TextureHandle texture)
 	{
 		if (texture == TextureHandle{})
@@ -646,7 +463,7 @@ namespace l3d
 
 	void Scene::UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		upload_changed(ctx, cmd_buf, retired, material_buffer, materials.SlotCount(), changed_materials, [this](u32 index)
+		UploadChanged(ctx, cmd_buf, retired, material_buffer, materials.SlotCount(), changed_materials, [this](u32 index)
 			{
 				const StoredMaterial* const stored_material = materials.Find(index);
 				if (stored_material == nullptr)
@@ -673,115 +490,29 @@ namespace l3d
 			});
 	}
 
-	gpu::Transform Scene::CreateGpuTransform(const lma::mat4& transform)
-	{
-		gpu::Transform gpu_transform{};
-		for (int row = 0; row < 3; row++)
-		{
-			gpu_transform.rows[row] = { transform[4 * row], transform[4 * row + 1], transform[4 * row + 2], transform[4 * row + 3] };
-		}
-		return gpu_transform;
-	}
-
 	void Scene::UploadDraws(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		if (are_draws_outdated)
 		{
-			GroupInstances(ctx, cmd_buf);
+			drawn_instances.Collect(meshes, materials, instances, skinning);
+			draws.Upload(ctx, cmd_buf, retired, drawn_instances.Meshes(), drawn_instances.Opaque());
+			transparent_draws.Set(ctx, retired, drawn_instances.Transparent());
 		}
 		else if (are_boxes_outdated)
 		{
-			size_t drawn_mesh = 0;
-			for (const Skinning::Instance& skinned_instance : skinning.Instances())
-			{
-				drawn_meshes[drawn_mesh].box = skinned_instance.box;
-				drawn_mesh++;
-			}
-			draws.UploadBoxes(cmd_buf, drawn_meshes);
+			drawn_instances.UpdateBoxes(skinning);
+			draws.UploadBoxes(cmd_buf, drawn_instances.Meshes());
 		}
 		are_draws_outdated = false;
 		are_boxes_outdated = false;
 	}
 
-	void Scene::GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
-	{
-		drawn_meshes.clear();
-		drawn_instances.clear();
-		transparent_instances.clear();
-
-		surface_type_by_material.assign(materials.SlotCount(), {});
-		for (u32 material_index = 0; material_index < materials.SlotCount(); material_index++)
-		{
-			const StoredMaterial* const material = materials.Find(material_index);
-			if (material != nullptr)
-			{
-				surface_type_by_material[material_index] = get_surface_type(material->material);
-			}
-		}
-
-		/* A skinned instance has vertices of its own, so it is drawn like a mesh that nothing else uses */
-		for (const Skinning::Instance& skinned_instance : skinning.Instances())
-		{
-			const StoredInstance& instance = *instances.Find(skinned_instance.instance_index);
-			const StoredMesh& mesh = meshes.Get(instance.mesh);
-			const SurfaceType surface_type = surface_type_by_material[instance.material.index];
-			(surface_type.is_transparent ? transparent_instances : drawn_instances).push_back({
-				.instance_index = skinned_instance.instance_index,
-				.mesh_index = static_cast<u32>(drawn_meshes.size()),
-				.surface_type = surface_type,
-			});
-			drawn_meshes.push_back({
-				.first_vertex = skinned_instance.first_vertex,
-				.first_index = static_cast<u32>(mesh.first_index),
-				.index_count = mesh.index_count,
-				.box = skinned_instance.box,
-			});
-		}
-
-		const u32 skinned_instance_count = static_cast<u32>(drawn_meshes.size());
-		drawn_meshes.resize(size_t(skinned_instance_count) + meshes.SlotCount());
-		is_skinned_by_mesh.assign(meshes.SlotCount(), false);
-		for (u32 mesh_index = 0; mesh_index < meshes.SlotCount(); mesh_index++)
-		{
-			const StoredMesh* const mesh = meshes.Find(mesh_index);
-			if (mesh != nullptr)
-			{
-				drawn_meshes[skinned_instance_count + mesh_index] = {
-					.first_vertex = static_cast<u32>(mesh->first_vertex),
-					.first_index = static_cast<u32>(mesh->first_index),
-					.index_count = mesh->index_count,
-					.box = mesh->box,
-				};
-				is_skinned_by_mesh[mesh_index] = mesh->is_skinned;
-			}
-		}
-
-		for (u32 instance_index = 0; instance_index < instances.SlotCount(); instance_index++)
-		{
-			const StoredInstance* const instance = instances.Find(instance_index);
-			if (instance == nullptr || is_skinned_by_mesh[instance->mesh.index])
-			{
-				continue;
-			}
-
-			const SurfaceType surface_type = surface_type_by_material[instance->material.index];
-			(surface_type.is_transparent ? transparent_instances : drawn_instances).push_back({
-				.instance_index = instance_index,
-				.mesh_index = skinned_instance_count + instance->mesh.index,
-				.surface_type = surface_type,
-			});
-		}
-
-		draws.Upload(ctx, cmd_buf, retired, drawn_meshes, drawn_instances);
-		transparent_draws.Set(ctx, retired, transparent_instances);
-	}
-
 	void Scene::UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		light_count = lights.SlotCount();
-		sort_without_duplicates(changed_lights);
+		SortWithoutDuplicates(changed_lights);
 		local_shadows.Upload(ctx, cmd_buf, retired, lights, changed_lights);
-		upload_changed(ctx, cmd_buf, retired, light_buffer, light_count, changed_lights, [this](u32 index)
+		UploadChanged(ctx, cmd_buf, retired, light_buffer, light_count, changed_lights, [this](u32 index)
 			{
 				const gpu::LocalLight* const light = lights.Find(index);
 				return light != nullptr ? *light : gpu::LocalLight{};
@@ -799,20 +530,8 @@ namespace l3d
 		for (const Particle& particle : particles)
 		{
 			const ParticleLook look = particle.look != ParticleLookHandle{} ? particle_looks.Get(particle.look) : ParticleLook{};
-			uploaded_particles.push_back({
-				.position = particle.position,
-				.size = particle.size,
-				.stretch = particle.stretch,
-				.turn = particle.turn,
-				.color = particle.color,
-				.opacity = particle.opacity,
-				.emissive = particle.emissive,
-				.frame = particle.frame,
-				.texture_index = look.texture != TextureHandle{} ? textures.Get(look.texture).texture.Index() : gpu::no_texture,
-				.columns = look.columns,
-				.rows = look.rows,
-				.softness = look.softness,
-			});
+			const u32 texture_index = look.texture != TextureHandle{} ? textures.Get(look.texture).texture.Index() : gpu::no_texture;
+			uploaded_particles.push_back(CreateGpuParticle(particle, look, texture_index));
 		}
 		particle_buffers.Upload(ctx, cmd_buf, retired, uploaded_particles);
 		are_particles_outdated = false;

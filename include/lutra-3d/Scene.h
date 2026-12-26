@@ -11,17 +11,18 @@
 #include <lutra-3d/Vertex.h>
 #include <lutra-3d/Water.h>
 #include <lutra-3d/internal/BufferLayouts.h>
+#include <lutra-3d/internal/DrawnInstances.h>
 #include <lutra-3d/internal/EnvironmentFilter.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
 #include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/InstanceTransforms.h>
 #include <lutra-3d/internal/LocalShadows.h>
+#include <lutra-3d/internal/MeshBuffers.h>
 #include <lutra-3d/internal/ParticleBuffers.h>
-#include <lutra-3d/internal/RangeAllocator.h>
 #include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
-#include <lutra-3d/internal/SurfaceType.h>
+#include <lutra-3d/internal/StoredObjects.h>
 #include <lutra-3d/internal/TransparentDraws.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
@@ -146,41 +147,6 @@ namespace l3d
 	private:
 		friend class Renderer;
 
-		struct StoredTexture
-		{
-			lgx::Texture texture{};
-			TextureWrap wrap{};
-			u32 material_count{};
-			u32 particle_look_count{};
-		};
-
-		struct StoredMesh
-		{
-			u64 first_vertex{};
-			u32 vertex_count{};
-			u64 first_index{};
-			u32 index_count{};
-			gpu::Box box{};
-			bool is_skinned{};
-			u32 instance_count{};
-		};
-
-		struct StoredMaterial
-		{
-			Material material{};
-			u32 instance_count{};
-		};
-
-		struct StoredInstance
-		{
-			MeshHandle mesh{};
-			MaterialHandle material{};
-		};
-
-		static gpu::Transform CreateGpuTransform(const lma::mat4& transform);
-
-		static gpu::LocalLight CreateGpuLight(const PointLight& light);
-		static gpu::LocalLight CreateGpuLight(const SpotLight& light);
 		LightHandle AddGpuLight(const gpu::LocalLight& light);
 		void SetGpuLight(LightHandle light, const gpu::LocalLight& value);
 
@@ -197,14 +163,6 @@ namespace l3d
 			lgx::HdrImage panorama{};
 		};
 
-		struct MeshUpload
-		{
-			MeshHandle mesh{};
-			std::vector<gpu::VertexPosition> positions{};
-			std::vector<gpu::VertexAttributes> attributes{};
-			std::vector<u32> indices{};
-		};
-
 		/* The index and sampler of a texture, as SampleTexture of Scene.hlsli takes it */
 		u32 PackTexture(TextureHandle texture);
 
@@ -213,9 +171,7 @@ namespace l3d
 
 		void UploadTextures(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadEnvironments(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
-		void UploadMeshes(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
-		void GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadDraws(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadParticles(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
@@ -228,12 +184,8 @@ namespace l3d
 		SlotMap<EnvironmentTag, EnvironmentTextures> environments{ "environment" };
 		SlotMap<ParticleLookTag, ParticleLook> particle_looks{ "particle look" };
 
-		RangeAllocator vertex_ranges{};
-		RangeAllocator index_ranges{};
-
 		std::vector<TextureUpload> pending_textures{};
 		std::vector<EnvironmentUpload> pending_environments{};
-		std::vector<MeshUpload> pending_meshes{};
 		std::vector<u32> changed_materials{};
 		std::vector<u32> changed_lights{};
 		bool are_draws_outdated{ false };
@@ -241,24 +193,14 @@ namespace l3d
 
 		RetiredResources retired{};
 
-		GrowingBuffer position_buffer;
-		GrowingBuffer attribute_buffer;
-		GrowingBuffer index_buffer;
+		MeshBuffers mesh_buffers;
 		GrowingBuffer material_buffer;
 
 		EnvironmentFilter environment_filter;
 		InstanceTransforms instance_transforms;
 		Skinning skinning;
 
-		/* The skinned instances come first, in the order of the skinning, and then the meshes by their index */
-		std::vector<InstanceDraws::Mesh> drawn_meshes{};
-
-		/* Only used to group the instances, and kept to not allocate memory each time. The meshes and materials are looked
-		   up for every instance, which is much faster when only what is needed of them follows each other. */
-		std::vector<InstanceDraws::Instance> drawn_instances{};
-		std::vector<u8> is_skinned_by_mesh{};
-		std::vector<SurfaceType> surface_type_by_material{};
-		std::vector<InstanceDraws::Instance> transparent_instances{};
+		DrawnInstances drawn_instances{};
 		InstanceDraws draws;
 		TransparentDraws transparent_draws;
 
