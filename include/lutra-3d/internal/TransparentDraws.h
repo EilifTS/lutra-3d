@@ -4,6 +4,7 @@
 #include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/InstanceTransforms.h>
 #include <lutra-3d/internal/ParticleBuffers.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
 #include <lutra-math/Types.h>
@@ -20,7 +21,7 @@ namespace l3d
 		explicit TransparentDraws(lgx::GraphicsContext& ctx);
 
 		/* Replaces all the instances. Their meshes are those that are given to Sort. */
-		void Set(lgx::GraphicsContext& ctx, std::span<const InstanceDraws::Instance> transparent_instances);
+		void Set(lgx::GraphicsContext& ctx, RetiredResources& retired, std::span<const InstanceDraws::Instance> transparent_instances);
 
 		/* Orders everything by how far its middle is from the camera, with the farthest first */
 		void Sort(lgx::CommandBuffer& cmd_buf, std::span<const InstanceDraws::Mesh> meshes, const InstanceTransforms& transforms, ParticleBuffers& particles, const gpu::View& camera_view);

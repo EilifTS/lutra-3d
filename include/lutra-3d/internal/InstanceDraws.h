@@ -1,6 +1,7 @@
 #pragma once
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/DrawBuffers.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
@@ -40,7 +41,7 @@ namespace l3d
 		};
 
 		/* Replaces all the draws */
-		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes, std::span<const Instance> instances);
+		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, std::span<const Mesh> meshes, std::span<const Instance> instances);
 
 		/* Replaces only the boxes of the draws. The meshes have to be those of the last Upload otherwise. */
 		void UploadBoxes(lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes);

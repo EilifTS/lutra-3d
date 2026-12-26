@@ -1,6 +1,7 @@
 #pragma once
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
@@ -19,7 +20,7 @@ namespace l3d
 		explicit ParticleBuffers(lgx::GraphicsContext& ctx);
 
 		/* Replaces all the particles */
-		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const gpu::Particle> particles);
+		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, std::span<const gpu::Particle> particles);
 
 		/* Around all of a particle */
 		struct Sphere
@@ -31,10 +32,6 @@ namespace l3d
 
 		/* Makes the indices of these particles follow each other */
 		void UploadOrder(lgx::CommandBuffer& cmd_buf, std::span<const u32> particle_indices);
-
-		/* See GrowingBuffer */
-		bool HasOutgrownBuffer() const { return particle_buffer.HasOutgrownBuffer() || index_buffer.HasOutgrownBuffer(); }
-		void DestroyOutgrownBuffers();
 
 		lgx::Buffer& Particles() { return particle_buffer.Current(); }
 		lgx::Buffer& Indices() { return index_buffer.Current(); }

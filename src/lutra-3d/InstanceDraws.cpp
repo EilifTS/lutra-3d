@@ -23,7 +23,7 @@ namespace l3d
 		return instance.surface_type.Index() * mesh_count + instance.mesh_index;
 	}
 
-	void InstanceDraws::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const Mesh> meshes, std::span<const Instance> instances)
+	void InstanceDraws::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, std::span<const Mesh> meshes, std::span<const Instance> instances)
 	{
 		groups.assign(SurfaceType::count * meshes.size(), {});
 		for (const Instance& instance : instances)
@@ -42,7 +42,7 @@ namespace l3d
 		}
 
 		CollectBoxes(meshes);
-		buffers.Reserve(ctx, candidates.size(), arguments.size());
+		buffers.Reserve(ctx, retired, candidates.size(), arguments.size());
 		buffers.Upload(cmd_buf, candidates, arguments, boxes);
 	}
 

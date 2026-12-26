@@ -15,13 +15,13 @@ namespace l3d
 	{
 	}
 
-	void DrawBuffers::Reserve(lgx::GraphicsContext& ctx, u64 candidate_count, u64 draw_count)
+	void DrawBuffers::Reserve(lgx::GraphicsContext& ctx, RetiredResources& retired, u64 candidate_count, u64 draw_count)
 	{
-		candidate_buffer.Reserve(ctx, candidate_count * sizeof(gpu::Candidate));
-		box_buffer.Reserve(ctx, draw_count * sizeof(gpu::Box));
-		empty_argument_buffer.Reserve(ctx, draw_count * sizeof(lgx::DrawIndexedArguments));
-		argument_buffer.Reserve(ctx, draw_count * sizeof(lgx::DrawIndexedArguments));
-		visible_instance_buffer.Reserve(ctx, candidate_count * sizeof(u32));
+		candidate_buffer.Reserve(ctx, retired, candidate_count * sizeof(gpu::Candidate));
+		box_buffer.Reserve(ctx, retired, draw_count * sizeof(gpu::Box));
+		empty_argument_buffer.Reserve(ctx, retired, draw_count * sizeof(lgx::DrawIndexedArguments));
+		argument_buffer.Reserve(ctx, retired, draw_count * sizeof(lgx::DrawIndexedArguments));
+		visible_instance_buffer.Reserve(ctx, retired, candidate_count * sizeof(u32));
 	}
 
 	void DrawBuffers::Upload(lgx::CommandBuffer& cmd_buf, std::span<const gpu::Candidate> candidates, std::span<const lgx::DrawIndexedArguments> arguments, std::span<const gpu::Box> boxes)
@@ -37,23 +37,5 @@ namespace l3d
 	{
 		assert(boxes.size() == draw_count);
 		box_buffer.Replace(cmd_buf, boxes.data(), boxes.size_bytes());
-	}
-
-	bool DrawBuffers::HasOutgrownBuffer() const
-	{
-		return candidate_buffer.HasOutgrownBuffer()
-			|| box_buffer.HasOutgrownBuffer()
-			|| empty_argument_buffer.HasOutgrownBuffer()
-			|| argument_buffer.HasOutgrownBuffer()
-			|| visible_instance_buffer.HasOutgrownBuffer();
-	}
-
-	void DrawBuffers::DestroyOutgrownBuffers()
-	{
-		candidate_buffer.DestroyOutgrownBuffer();
-		box_buffer.DestroyOutgrownBuffer();
-		empty_argument_buffer.DestroyOutgrownBuffer();
-		argument_buffer.DestroyOutgrownBuffer();
-		visible_instance_buffer.DestroyOutgrownBuffer();
 	}
 }

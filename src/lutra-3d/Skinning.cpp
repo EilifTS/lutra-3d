@@ -142,9 +142,9 @@ namespace l3d
 		return instance.is_pose_pending || instance.is_previous_outdated;
 	}
 
-	void Skinning::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, lgx::Buffer& position_buffer, lgx::Buffer& attribute_buffer)
+	void Skinning::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, lgx::Buffer& position_buffer, lgx::Buffer& attribute_buffer)
 	{
-		UploadJointWeights(ctx, cmd_buf);
+		UploadJointWeights(ctx, cmd_buf, retired);
 		if (std::ranges::none_of(instances, are_vertices_outdated))
 		{
 			/* Those of instances that were removed before they were uploaded */
@@ -152,7 +152,7 @@ namespace l3d
 			return;
 		}
 
-		UploadPendingJoints(ctx, cmd_buf);
+		UploadPendingJoints(ctx, cmd_buf, retired);
 
 		/* No barriers between the dispatches, since each writes to the vertices of another instance */
 		cmd_buf.Barrier(position_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeReadWrite);
@@ -196,7 +196,7 @@ namespace l3d
 		pending_joints.clear();
 	}
 
-	void Skinning::UploadJointWeights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	void Skinning::UploadJointWeights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired)
 	{
 		if (!are_joint_weights_pending)
 		{
@@ -204,7 +204,7 @@ namespace l3d
 		}
 		are_joint_weights_pending = false;
 
-		joint_weight_buffer.BeginWrites(ctx, cmd_buf, joint_weight_ranges.Capacity() * sizeof(gpu::JointWeights));
+		joint_weight_buffer.BeginWrites(ctx, cmd_buf, retired, joint_weight_ranges.Capacity() * sizeof(gpu::JointWeights));
 		for (auto& [mesh_index, mesh] : meshes)
 		{
 			if (!mesh.pending_joint_weights.empty())
@@ -216,7 +216,7 @@ namespace l3d
 		joint_weight_buffer.EndWrites(cmd_buf);
 	}
 
-	void Skinning::UploadPendingJoints(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	void Skinning::UploadPendingJoints(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired)
 	{
 		if (pending_joints.empty())
 		{
@@ -224,19 +224,8 @@ namespace l3d
 		}
 
 		const u64 joints_size = pending_joints.size() * sizeof(gpu::Transform);
-		joint_buffer.BeginWrites(ctx, cmd_buf, joints_size);
+		joint_buffer.BeginWrites(ctx, cmd_buf, retired, joints_size);
 		joint_buffer.Write(cmd_buf, pending_joints.data(), joints_size, 0);
 		joint_buffer.EndWrites(cmd_buf);
-	}
-
-	bool Skinning::HasOutgrownBuffer() const
-	{
-		return joint_weight_buffer.HasOutgrownBuffer() || joint_buffer.HasOutgrownBuffer();
-	}
-
-	void Skinning::DestroyOutgrownBuffers()
-	{
-		joint_weight_buffer.DestroyOutgrownBuffer();
-		joint_buffer.DestroyOutgrownBuffer();
 	}
 }

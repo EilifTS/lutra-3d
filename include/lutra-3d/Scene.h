@@ -18,6 +18,7 @@
 #include <lutra-3d/internal/LocalShadows.h>
 #include <lutra-3d/internal/ParticleBuffers.h>
 #include <lutra-3d/internal/RangeAllocator.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
 #include <lutra-3d/internal/SurfaceType.h>
@@ -237,8 +238,7 @@ namespace l3d
 		bool are_draws_outdated{ false };
 		bool are_boxes_outdated{ false };
 
-		/* Kept until the GPU is done with them */
-		std::vector<lgx::Texture> removed_textures{};
+		RetiredResources retired{};
 
 		GrowingBuffer position_buffer;
 		GrowingBuffer attribute_buffer;

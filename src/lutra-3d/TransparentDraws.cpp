@@ -10,13 +10,13 @@ namespace l3d
 	{
 	}
 
-	void TransparentDraws::Set(lgx::GraphicsContext& ctx, std::span<const InstanceDraws::Instance> transparent_instances)
+	void TransparentDraws::Set(lgx::GraphicsContext& ctx, RetiredResources& retired, std::span<const InstanceDraws::Instance> transparent_instances)
 	{
 		instances.assign(transparent_instances.begin(), transparent_instances.end());
 
 		const size_t double_sided_count = std::ranges::count_if(instances, [](const InstanceDraws::Instance& instance) { return instance.surface_type.is_double_sided; });
 		const size_t draw_count = instances.size() + double_sided_count;
-		buffers.Reserve(ctx, draw_count, draw_count);
+		buffers.Reserve(ctx, retired, draw_count, draw_count);
 	}
 
 	static lma::vec3 transform_position(const gpu::Transform& transform, const lma::vec3& position)

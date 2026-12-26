@@ -2,6 +2,7 @@
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
 #include <lutra-3d/internal/LazyPipeline.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
@@ -27,11 +28,7 @@ namespace l3d
 		const gpu::Transform& Get(u32 instance_index) const { return instances[instance_index].transform; }
 
 		/* What was in this image until now becomes the last one */
-		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
-
-		/* See GrowingBuffer */
-		bool HasOutgrownBuffer() const;
-		void DestroyOutgrownBuffers();
+		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired);
 
 		/* A gpu::Instance and a gpu::Transform for each instance, both used for ShaderRead */
 		lgx::Buffer& Instances() { return instance_buffer.Current(); }

@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <lutra-3d/internal/InstanceTransforms.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
 #include <vector>
@@ -16,6 +17,7 @@ namespace
 	{
 		lgx::GraphicsContext ctx{ "Lutra3D tests" };
 		l3d::InstanceTransforms transforms{ ctx, l3d::PipelineCreation::OnFirstUse };
+		l3d::RetiredResources retired{};
 
 		/* The instances from 0 on, each at its own index */
 		void AddInstances(u32 count)
@@ -28,13 +30,9 @@ namespace
 
 		void Upload()
 		{
-			if (transforms.HasOutgrownBuffer())
-			{
-				ctx.WaitIdle();
-				transforms.DestroyOutgrownBuffers();
-			}
+			retired.DestroyAll(ctx);
 			lgx::CommandBuffer cmd_buf(ctx);
-			transforms.Upload(ctx, cmd_buf);
+			transforms.Upload(ctx, cmd_buf, retired);
 			lgx::SubmitAndWait(ctx, cmd_buf);
 		}
 

@@ -62,7 +62,7 @@ namespace l3d
 		return views;
 	}
 
-	void LocalShadows::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, const SlotMap<LightTag, gpu::LocalLight>& scene_lights, std::span<const u32> changed_lights)
+	void LocalShadows::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, const SlotMap<LightTag, gpu::LocalLight>& scene_lights, std::span<const u32> changed_lights)
 	{
 		lights.resize(scene_lights.SlotCount());
 		u32 needed_light_count = 0;
@@ -84,7 +84,7 @@ namespace l3d
 			return;
 		}
 
-		view_buffer.BeginWrites(ctx, cmd_buf, needed_light_count * sizeof(LightViews));
+		view_buffer.BeginWrites(ctx, cmd_buf, retired, needed_light_count * sizeof(LightViews));
 		for (const u32 index : changed_lights)
 		{
 			if (!lights[index].shadow_maps.empty())

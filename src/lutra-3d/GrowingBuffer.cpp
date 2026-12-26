@@ -10,7 +10,7 @@ namespace l3d
 	{
 	}
 
-	void GrowingBuffer::BeginWrites(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, u64 size)
+	void GrowingBuffer::BeginWrites(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, u64 size)
 	{
 		if (size <= buffer.Size())
 		{
@@ -18,10 +18,11 @@ namespace l3d
 			return;
 		}
 
-		ReplaceBuffer(ctx, size);
-		cmd_buf.Barrier(*outgrown_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::TransferSrc);
-		cmd_buf.CopyBuffer(*outgrown_buffer, buffer, outgrown_buffer->Size());
+		lgx::Buffer outgrown_buffer = ReplaceBuffer(ctx, size);
+		cmd_buf.Barrier(outgrown_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::TransferSrc);
+		cmd_buf.CopyBuffer(outgrown_buffer, buffer, outgrown_buffer.Size());
 		cmd_buf.Barrier(buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::TransferDst);
+		retired.Add(std::move(outgrown_buffer));
 	}
 
 	void GrowingBuffer::Write(lgx::CommandBuffer& cmd_buf, const void* data, u64 size, u64 offset)
@@ -47,27 +48,26 @@ namespace l3d
 		EndWrites(cmd_buf);
 	}
 
-	void GrowingBuffer::Grow(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, u64 size)
+	void GrowingBuffer::Grow(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, u64 size)
 	{
 		if (size > buffer.Size())
 		{
-			BeginWrites(ctx, cmd_buf, size);
+			BeginWrites(ctx, cmd_buf, retired, size);
 			EndWrites(cmd_buf);
 		}
 	}
 
-	void GrowingBuffer::Reserve(lgx::GraphicsContext& ctx, u64 size)
+	void GrowingBuffer::Reserve(lgx::GraphicsContext& ctx, RetiredResources& retired, u64 size)
 	{
 		if (size > buffer.Size())
 		{
-			ReplaceBuffer(ctx, size);
+			retired.Add(ReplaceBuffer(ctx, size));
 		}
 	}
 
-	void GrowingBuffer::ReplaceBuffer(lgx::GraphicsContext& ctx, u64 size)
+	lgx::Buffer GrowingBuffer::ReplaceBuffer(lgx::GraphicsContext& ctx, u64 size)
 	{
-		assert(!outgrown_buffer.has_value());
-		outgrown_buffer = std::move(buffer);
-		buffer = lgx::Buffer(ctx, std::max(size, 2 * outgrown_buffer->Size()), lgx::BufferType::StorageBuffer);
+		const u64 grown_size = std::max(size, 2 * buffer.Size());
+		return std::exchange(buffer, lgx::Buffer(ctx, grown_size, lgx::BufferType::StorageBuffer));
 	}
 }

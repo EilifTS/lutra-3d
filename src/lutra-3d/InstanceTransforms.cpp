@@ -67,7 +67,7 @@ namespace l3d
 		}
 	}
 
-	void InstanceTransforms::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	void InstanceTransforms::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired)
 	{
 		CollectUpdates();
 		if (updates.empty())
@@ -76,12 +76,12 @@ namespace l3d
 		}
 
 		const u64 updates_size = updates.size() * sizeof(gpu::InstanceUpdate);
-		update_buffer.BeginWrites(ctx, cmd_buf, updates_size);
+		update_buffer.BeginWrites(ctx, cmd_buf, retired, updates_size);
 		update_buffer.Write(cmd_buf, updates.data(), updates_size, 0);
 		update_buffer.EndWrites(cmd_buf);
 
-		instance_buffer.Grow(ctx, cmd_buf, instances.size() * sizeof(gpu::Instance));
-		previous_transform_buffer.Grow(ctx, cmd_buf, instances.size() * sizeof(gpu::Transform));
+		instance_buffer.Grow(ctx, cmd_buf, retired, instances.size() * sizeof(gpu::Instance));
+		previous_transform_buffer.Grow(ctx, cmd_buf, retired, instances.size() * sizeof(gpu::Transform));
 
 		const gpu::InstanceUpdatesConstants constants{
 			.update_buffer = update_buffer.Current().Index(),
@@ -96,17 +96,5 @@ namespace l3d
 		cmd_buf.Dispatch((constants.update_count + gpu::instance_updates_group_size - 1) / gpu::instance_updates_group_size, 1, 1);
 		cmd_buf.Barrier(Instances(), lgx::ResourceUsage::ComputeReadWrite, lgx::ResourceUsage::ShaderRead);
 		cmd_buf.Barrier(PreviousTransforms(), lgx::ResourceUsage::ComputeWrite, lgx::ResourceUsage::ShaderRead);
-	}
-
-	bool InstanceTransforms::HasOutgrownBuffer() const
-	{
-		return instance_buffer.HasOutgrownBuffer() || previous_transform_buffer.HasOutgrownBuffer() || update_buffer.HasOutgrownBuffer();
-	}
-
-	void InstanceTransforms::DestroyOutgrownBuffers()
-	{
-		instance_buffer.DestroyOutgrownBuffer();
-		previous_transform_buffer.DestroyOutgrownBuffer();
-		update_buffer.DestroyOutgrownBuffer();
 	}
 }

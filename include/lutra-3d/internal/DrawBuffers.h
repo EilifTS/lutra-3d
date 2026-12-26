@@ -1,6 +1,7 @@
 #pragma once
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
@@ -16,7 +17,7 @@ namespace l3d
 		explicit DrawBuffers(lgx::GraphicsContext& ctx);
 
 		/* Makes room for at least this many, without keeping the content if that needs other buffers */
-		void Reserve(lgx::GraphicsContext& ctx, u64 candidate_count, u64 draw_count);
+		void Reserve(lgx::GraphicsContext& ctx, RetiredResources& retired, u64 candidate_count, u64 draw_count);
 
 		/* Replaces all the draws, which there has to be room for. The arguments have no instances yet, and the first instance of
 		   a draw is where its visible instances go. */
@@ -24,10 +25,6 @@ namespace l3d
 
 		/* One for each draw */
 		void UploadBoxes(lgx::CommandBuffer& cmd_buf, std::span<const gpu::Box> boxes);
-
-		/* See GrowingBuffer */
-		bool HasOutgrownBuffer() const;
-		void DestroyOutgrownBuffers();
 
 		u32 CandidateCount() const { return candidate_count; }
 		u32 DrawCount() const { return draw_count; }

@@ -2,6 +2,7 @@
 #include <lutra-3d/Handle.h>
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/GrowingBuffer.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-3d/internal/SlotMap.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/DepthStencilBuffer.h>
@@ -21,7 +22,7 @@ namespace l3d
 		explicit LocalShadows(lgx::GraphicsContext& ctx);
 
 		/* Gives the changed lights the shadow maps that they need. Each index can only be there once. */
-		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, const SlotMap<LightTag, gpu::LocalLight>& lights, std::span<const u32> changed_lights);
+		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, const SlotMap<LightTag, gpu::LocalLight>& lights, std::span<const u32> changed_lights);
 
 		/* As it was at the last upload */
 		struct Light
@@ -38,10 +39,6 @@ namespace l3d
 
 		/* The views of the shadow maps, starting at cube_side_count times the index of the light */
 		u32 ViewBufferIndex() { return view_buffer.Current().Index(); }
-
-		/* See GrowingBuffer */
-		bool HasOutgrownBuffer() const { return view_buffer.HasOutgrownBuffer(); }
-		void DestroyOutgrownBuffer() { view_buffer.DestroyOutgrownBuffer(); }
 
 	private:
 		void SetShadowMapCount(lgx::GraphicsContext& ctx, std::vector<lgx::DepthStencilBuffer>& shadow_maps, u32 count);

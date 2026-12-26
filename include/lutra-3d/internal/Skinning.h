@@ -5,6 +5,7 @@
 #include <lutra-3d/internal/GrowingBuffer.h>
 #include <lutra-3d/internal/LazyPipeline.h>
 #include <lutra-3d/internal/RangeAllocator.h>
+#include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
@@ -66,11 +67,7 @@ namespace l3d
 		std::span<const Instance> Instances() const { return instances; }
 
 		/* Moves the vertices of the instances whose pose changed. The buffers are used for ShaderRead before and after. */
-		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, lgx::Buffer& position_buffer, lgx::Buffer& attribute_buffer);
-
-		/* See GrowingBuffer */
-		bool HasOutgrownBuffer() const;
-		void DestroyOutgrownBuffers();
+		void Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, lgx::Buffer& position_buffer, lgx::Buffer& attribute_buffer);
 
 	private:
 		/* Around the vertices that follow a joint, before it moves */
@@ -94,8 +91,8 @@ namespace l3d
 
 		static gpu::Box GetBoxAroundPose(const Mesh& mesh, std::span<const gpu::Transform> joints);
 
-		void UploadJointWeights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
-		void UploadPendingJoints(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadJointWeights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired);
+		void UploadPendingJoints(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired);
 
 		std::map<u32, Mesh> meshes{};
 		std::vector<Instance> instances{};

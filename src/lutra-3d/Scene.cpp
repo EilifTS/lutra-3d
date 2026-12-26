@@ -265,7 +265,7 @@ namespace l3d
 		const bool was_uploaded = stored_texture.texture.internal != nullptr;
 		if (was_uploaded)
 		{
-			removed_textures.push_back(std::move(stored_texture.texture));
+			retired.Add(std::move(stored_texture.texture));
 		}
 		std::erase_if(pending_textures, [texture](const TextureUpload& upload) { return upload.texture == texture; });
 		textures.Remove(texture);
@@ -326,9 +326,9 @@ namespace l3d
 		const bool was_uploaded = stored_textures.panorama.internal != nullptr;
 		if (was_uploaded)
 		{
-			removed_textures.push_back(std::move(stored_textures.panorama));
-			removed_textures.push_back(std::move(stored_textures.reflections));
-			removed_textures.push_back(std::move(stored_textures.diffuse));
+			retired.Add(std::move(stored_textures.panorama));
+			retired.Add(std::move(stored_textures.reflections));
+			retired.Add(std::move(stored_textures.diffuse));
 		}
 		std::erase_if(pending_environments, [environment](const EnvironmentUpload& upload) { return upload.environment == environment; });
 		environments.Remove(environment);
@@ -481,33 +481,14 @@ namespace l3d
 
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		const std::array<GrowingBuffer*, 5> buffers = {
-			&position_buffer,
-			&attribute_buffer,
-			&index_buffer,
-			&material_buffer,
-			&light_buffer,
-		};
-		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || local_shadows.HasOutgrownBuffer() || instance_transforms.HasOutgrownBuffer() || skinning.HasOutgrownBuffer() || draws.Buffers().HasOutgrownBuffer() || transparent_draws.Buffers().HasOutgrownBuffer() || particle_buffers.HasOutgrownBuffer();
-		if (has_outgrown_buffer || !removed_textures.empty())
-		{
-			ctx.WaitIdle();
-			removed_textures.clear();
-			std::ranges::for_each(buffers, [](GrowingBuffer* buffer) { buffer->DestroyOutgrownBuffer(); });
-			local_shadows.DestroyOutgrownBuffer();
-			instance_transforms.DestroyOutgrownBuffers();
-			skinning.DestroyOutgrownBuffers();
-			draws.Buffers().DestroyOutgrownBuffers();
-			transparent_draws.Buffers().DestroyOutgrownBuffers();
-			particle_buffers.DestroyOutgrownBuffers();
-		}
+		retired.DestroyAll(ctx);
 
 		UploadTextures(ctx, cmd_buf);
 		UploadEnvironments(ctx, cmd_buf);
 		UploadMeshes(ctx, cmd_buf);
 		UploadMaterials(ctx, cmd_buf);
-		instance_transforms.Upload(ctx, cmd_buf);
-		skinning.Upload(ctx, cmd_buf, position_buffer.Current(), attribute_buffer.Current());
+		instance_transforms.Upload(ctx, cmd_buf, retired);
+		skinning.Upload(ctx, cmd_buf, retired, position_buffer.Current(), attribute_buffer.Current());
 		UploadDraws(ctx, cmd_buf);
 		UploadLights(ctx, cmd_buf);
 		UploadParticles(ctx, cmd_buf);
@@ -578,9 +559,9 @@ namespace l3d
 			return;
 		}
 
-		position_buffer.BeginWrites(ctx, cmd_buf, positions_size);
-		attribute_buffer.BeginWrites(ctx, cmd_buf, attributes_size);
-		index_buffer.BeginWrites(ctx, cmd_buf, index_ranges.Capacity() * sizeof(u32));
+		position_buffer.BeginWrites(ctx, cmd_buf, retired, positions_size);
+		attribute_buffer.BeginWrites(ctx, cmd_buf, retired, attributes_size);
+		index_buffer.BeginWrites(ctx, cmd_buf, retired, index_ranges.Capacity() * sizeof(u32));
 		for (const MeshUpload& upload : pending_meshes)
 		{
 			const StoredMesh& mesh = meshes.Get(upload.mesh);
@@ -604,7 +585,7 @@ namespace l3d
 	/* Uploads the elements at the changed indices, with one copy for each run of indices that follow each other. Clears
 	   the changed indices. */
 	template <typename CreateElement>
-	static void upload_changed(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, GrowingBuffer& buffer, u32 element_count, std::vector<u32>& changed_indices, const CreateElement& create_element)
+	static void upload_changed(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, GrowingBuffer& buffer, u32 element_count, std::vector<u32>& changed_indices, const CreateElement& create_element)
 	{
 		if (changed_indices.empty())
 		{
@@ -616,7 +597,7 @@ namespace l3d
 		std::vector<Element> elements{};
 		elements.reserve(changed_indices.size());
 
-		buffer.BeginWrites(ctx, cmd_buf, element_count * sizeof(Element));
+		buffer.BeginWrites(ctx, cmd_buf, retired, element_count * sizeof(Element));
 		for (size_t i = 0; i < changed_indices.size(); i++)
 		{
 			elements.push_back(create_element(changed_indices[i]));
@@ -654,7 +635,7 @@ namespace l3d
 
 	void Scene::UploadMaterials(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
-		upload_changed(ctx, cmd_buf, material_buffer, materials.SlotCount(), changed_materials, [this](u32 index)
+		upload_changed(ctx, cmd_buf, retired, material_buffer, materials.SlotCount(), changed_materials, [this](u32 index)
 			{
 				const StoredMaterial* const stored_material = materials.Find(index);
 				if (stored_material == nullptr)
@@ -780,16 +761,16 @@ namespace l3d
 			});
 		}
 
-		draws.Upload(ctx, cmd_buf, drawn_meshes, drawn_instances);
-		transparent_draws.Set(ctx, transparent_instances);
+		draws.Upload(ctx, cmd_buf, retired, drawn_meshes, drawn_instances);
+		transparent_draws.Set(ctx, retired, transparent_instances);
 	}
 
 	void Scene::UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		light_count = lights.SlotCount();
 		sort_without_duplicates(changed_lights);
-		local_shadows.Upload(ctx, cmd_buf, lights, changed_lights);
-		upload_changed(ctx, cmd_buf, light_buffer, light_count, changed_lights, [this](u32 index)
+		local_shadows.Upload(ctx, cmd_buf, retired, lights, changed_lights);
+		upload_changed(ctx, cmd_buf, retired, light_buffer, light_count, changed_lights, [this](u32 index)
 			{
 				const gpu::LocalLight* const light = lights.Find(index);
 				return light != nullptr ? *light : gpu::LocalLight{};
@@ -822,7 +803,7 @@ namespace l3d
 				.softness = look.softness,
 			});
 		}
-		particle_buffers.Upload(ctx, cmd_buf, uploaded_particles);
+		particle_buffers.Upload(ctx, cmd_buf, retired, uploaded_particles);
 		are_particles_outdated = false;
 	}
 

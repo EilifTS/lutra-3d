@@ -14,10 +14,10 @@ namespace l3d
 	{
 	}
 
-	void ParticleBuffers::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, std::span<const gpu::Particle> particles)
+	void ParticleBuffers::Upload(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf, RetiredResources& retired, std::span<const gpu::Particle> particles)
 	{
-		particle_buffer.Reserve(ctx, particles.size_bytes());
-		index_buffer.Reserve(ctx, particles.size() * indices_size);
+		particle_buffer.Reserve(ctx, retired, particles.size_bytes());
+		index_buffer.Reserve(ctx, retired, particles.size() * indices_size);
 		particle_buffer.Replace(cmd_buf, particles.data(), particles.size_bytes());
 
 		spheres.clear();
@@ -42,11 +42,5 @@ namespace l3d
 			}
 		}
 		index_buffer.Replace(cmd_buf, indices.data(), indices.size() * sizeof(u32));
-	}
-
-	void ParticleBuffers::DestroyOutgrownBuffers()
-	{
-		particle_buffer.DestroyOutgrownBuffer();
-		index_buffer.DestroyOutgrownBuffer();
 	}
 }
