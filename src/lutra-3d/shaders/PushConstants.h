@@ -72,6 +72,21 @@ namespace l3d::gpu
 		uint light_count;
 	};
 
+	struct ParticleConstants
+	{
+		uint particle_buffer;
+		uint view_buffer;
+		uint lighting_buffer;
+		uint light_buffer;
+		uint light_count;
+		uint depth_texture;
+		float exposure;
+	};
+
+	/* Of the square that a particle is, which is two triangles */
+	static const uint particle_corner_count = 4;
+	static const uint particle_index_count = 6;
+
 	/* What the instances were drawn to */
 	struct GeometryTextures
 	{
@@ -203,6 +218,9 @@ namespace l3d::gpu
 		uint lighting_buffer;
 		float exposure;
 		uint has_history;
+
+		/* How much of each pixel are particles. It is no_texture without any. */
+		uint particle_share_texture;
 	};
 
 	struct BloomDownsampleConstants

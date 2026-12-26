@@ -26,6 +26,7 @@ namespace l3d
 		, transparent_draws(ctx)
 		, light_buffer(ctx, initial_light_count * sizeof(gpu::LocalLight), lgx::ResourceUsage::ShaderRead)
 		, local_shadows(ctx)
+		, particle_buffers(ctx)
 	{
 	}
 
@@ -236,6 +237,17 @@ namespace l3d
 		return handle;
 	}
 
+	ParticleLookHandle Scene::AddParticleLook(const ParticleLook& look)
+	{
+		assert(look.columns > 0 && look.rows > 0 && look.softness >= 0.0f);
+
+		if (look.texture != TextureHandle{})
+		{
+			textures.Get(look.texture).particle_look_count++;
+		}
+		return particle_looks.Add(look);
+	}
+
 	static void require_unused(const char* kind, u32 user_count, const char* users)
 	{
 		if (user_count > 0)
@@ -248,6 +260,7 @@ namespace l3d
 	{
 		StoredTexture& stored_texture = textures.Get(texture);
 		require_unused("texture", stored_texture.material_count, "materials");
+		require_unused("texture", stored_texture.particle_look_count, "particle looks");
 
 		const bool was_uploaded = stored_texture.texture.internal != nullptr;
 		if (was_uploaded)
@@ -319,6 +332,19 @@ namespace l3d
 		}
 		std::erase_if(pending_environments, [environment](const EnvironmentUpload& upload) { return upload.environment == environment; });
 		environments.Remove(environment);
+	}
+
+	void Scene::RemoveParticleLook(ParticleLookHandle look)
+	{
+		const TextureHandle texture = particle_looks.Get(look).texture;
+		const auto user_count = std::ranges::count(particles, look, &Particle::look);
+		require_unused("particle look", static_cast<u32>(user_count), "particles");
+
+		if (texture != TextureHandle{})
+		{
+			textures.Get(texture).particle_look_count--;
+		}
+		particle_looks.Remove(look);
 	}
 
 	static SurfaceType get_surface_type(const Material& material)
@@ -438,6 +464,21 @@ namespace l3d
 		changed_lights.push_back(light.index);
 	}
 
+	void Scene::SetParticles(std::span<const Particle> values)
+	{
+		for (const Particle& particle : values)
+		{
+			assert(particle.size >= 0.0f && particle.opacity >= 0.0f && particle.opacity <= 1.0f);
+			if (particle.look != ParticleLookHandle{})
+			{
+				particle_looks.Get(particle.look);
+			}
+		}
+
+		are_particles_outdated = !particles.empty() || !values.empty();
+		particles.assign(values.begin(), values.end());
+	}
+
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		const std::array<GrowingBuffer*, 5> buffers = {
@@ -447,7 +488,7 @@ namespace l3d
 			&material_buffer,
 			&light_buffer,
 		};
-		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || local_shadows.HasOutgrownBuffer() || instance_transforms.HasOutgrownBuffer() || skinning.HasOutgrownBuffer() || draws.Buffers().HasOutgrownBuffer() || transparent_draws.Buffers().HasOutgrownBuffer();
+		const bool has_outgrown_buffer = std::ranges::any_of(buffers, [](const GrowingBuffer* buffer) { return buffer->HasOutgrownBuffer(); }) || local_shadows.HasOutgrownBuffer() || instance_transforms.HasOutgrownBuffer() || skinning.HasOutgrownBuffer() || draws.Buffers().HasOutgrownBuffer() || transparent_draws.Buffers().HasOutgrownBuffer() || particle_buffers.HasOutgrownBuffer();
 		if (has_outgrown_buffer || !removed_textures.empty())
 		{
 			ctx.WaitIdle();
@@ -458,6 +499,7 @@ namespace l3d
 			skinning.DestroyOutgrownBuffers();
 			draws.Buffers().DestroyOutgrownBuffers();
 			transparent_draws.Buffers().DestroyOutgrownBuffers();
+			particle_buffers.DestroyOutgrownBuffers();
 		}
 
 		UploadTextures(ctx, cmd_buf);
@@ -468,6 +510,7 @@ namespace l3d
 		skinning.Upload(ctx, cmd_buf, position_buffer.Current(), attribute_buffer.Current());
 		UploadDraws(ctx, cmd_buf);
 		UploadLights(ctx, cmd_buf);
+		UploadParticles(ctx, cmd_buf);
 	}
 
 	void Scene::UploadTextures(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
@@ -751,6 +794,36 @@ namespace l3d
 				const gpu::LocalLight* const light = lights.Find(index);
 				return light != nullptr ? *light : gpu::LocalLight{};
 			});
+	}
+
+	void Scene::UploadParticles(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		if (!are_particles_outdated)
+		{
+			return;
+		}
+
+		uploaded_particles.clear();
+		for (const Particle& particle : particles)
+		{
+			const ParticleLook look = particle.look != ParticleLookHandle{} ? particle_looks.Get(particle.look) : ParticleLook{};
+			uploaded_particles.push_back({
+				.position = particle.position,
+				.size = particle.size,
+				.stretch = particle.stretch,
+				.turn = particle.turn,
+				.color = particle.color,
+				.opacity = particle.opacity,
+				.emissive = particle.emissive,
+				.frame = particle.frame,
+				.texture_index = look.texture != TextureHandle{} ? textures.Get(look.texture).texture.Index() : gpu::no_texture,
+				.columns = look.columns,
+				.rows = look.rows,
+				.softness = look.softness,
+			});
+		}
+		particle_buffers.Upload(ctx, cmd_buf, uploaded_particles);
+		are_particles_outdated = false;
 	}
 
 	u32 Scene::CountDrawnInstances(lgx::GraphicsContext& ctx)

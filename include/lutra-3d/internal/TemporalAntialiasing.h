@@ -35,6 +35,7 @@ namespace l3d
 			u32 depth_texture{};
 			u32 view_buffer{};
 			u32 lighting_buffer{};
+			u32 particle_share_texture{};
 		};
 
 		/* Adds an image to the history. Returns the index of the texture with the result, for shaders to read. */

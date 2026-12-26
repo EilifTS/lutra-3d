@@ -24,33 +24,19 @@ namespace l3d
 		visible_instance_buffer.Reserve(ctx, candidate_count * sizeof(u32));
 	}
 
-	template <typename Element>
-	static void replace_content(lgx::CommandBuffer& cmd_buf, lgx::Buffer& buffer, lgx::ResourceUsage read_usage, std::span<const Element> elements)
-	{
-		if (elements.empty())
-		{
-			return;
-		}
-
-		assert(elements.size_bytes() <= buffer.Size());
-		cmd_buf.Barrier(buffer, read_usage, lgx::ResourceUsage::TransferDst);
-		cmd_buf.ScheduleUpload(elements.data(), elements.size_bytes(), buffer);
-		cmd_buf.Barrier(buffer, lgx::ResourceUsage::TransferDst, read_usage);
-	}
-
 	void DrawBuffers::Upload(lgx::CommandBuffer& cmd_buf, std::span<const gpu::Candidate> candidates, std::span<const lgx::DrawIndexedArguments> arguments, std::span<const gpu::Box> boxes)
 	{
 		candidate_count = static_cast<u32>(candidates.size());
 		draw_count = static_cast<u32>(arguments.size());
-		replace_content(cmd_buf, candidate_buffer.Current(), lgx::ResourceUsage::ShaderRead, candidates);
-		replace_content(cmd_buf, empty_argument_buffer.Current(), lgx::ResourceUsage::TransferSrc, arguments);
+		candidate_buffer.Replace(cmd_buf, candidates.data(), candidates.size_bytes());
+		empty_argument_buffer.Replace(cmd_buf, arguments.data(), arguments.size_bytes());
 		UploadBoxes(cmd_buf, boxes);
 	}
 
 	void DrawBuffers::UploadBoxes(lgx::CommandBuffer& cmd_buf, std::span<const gpu::Box> boxes)
 	{
 		assert(boxes.size() == draw_count);
-		replace_content(cmd_buf, box_buffer.Current(), lgx::ResourceUsage::ShaderRead, boxes);
+		box_buffer.Replace(cmd_buf, boxes.data(), boxes.size_bytes());
 	}
 
 	bool DrawBuffers::HasOutgrownBuffer() const

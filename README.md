@@ -192,9 +192,28 @@ const l3d::MaterialHandle ghost = scene.AddMaterial({ .transparency = l3d::Trans
 The reflections of `Glass` stay as strong whatever its opacity is, while everything fades with `Fade`. Use an `alpha_cutoff`
 instead for leaves and fences, which is faster and casts shadows. Transparent things cast none, and have no ambient occlusion.
 
-They are drawn from back to front, sorted by how far the middle of each instance is from the camera. So those that go through
-each other can look wrong, and so can very large ones, which are best split into several instances. Each layer is lit for
-itself by every light in the scene, so many of them on top of each other take long.
+They are drawn from back to front together with the particles, sorted by how far the middle of each instance is from the
+camera. So those that go through each other can look wrong, and so can very large ones, which are best split into several
+instances. Each layer is lit for itself by every light in the scene, so many of them on top of each other take
+long.
+
+Particles make smoke, fire, sparks and rain. The program moves them, and gives the scene all of them again in every frame:
+
+```cpp
+const l3d::ParticleLookHandle puff = scene.AddParticleLook({ .texture = puff_texture, .columns = 4, .rows = 4 });
+
+particles.push_back({ .position = smoke_position, .size = 0.8f, .turn = 1.2f, .color = { 0.5f, 0.5f, 0.5f }, .opacity = 0.4f, .frame = 6.5f, .look = puff });
+particles.push_back({ .position = spark_position, .size = 0.02f, .stretch = velocity * 0.016f, .opacity = 0.0f, .emissive = { 25.0f, 9.0f, 2.0f } });
+scene.SetParticles(particles);
+```
+
+They are squares that face the camera, with the shape in the alpha of the texture, or round spots without a look. A texture can
+have the frames of an animation in it. The `emissive` light does not depend on the `opacity`, so sparks have none and only
+add light, while a flame can turn into smoke. They fade out where they get close to other things, by the `softness` of the look.
+
+The sun, the sky, the lights and the fog light them, with shadows from other things. They cast none themselves, and are not
+reflected by the water. A fire needs a point light to light what is around it. Particles that cover much of the image, with many
+of them in front of each other, take the longest.
 
 A scene can have water, such as a sea or lakes that are all at the same height:
 

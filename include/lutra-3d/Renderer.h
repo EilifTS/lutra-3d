@@ -35,8 +35,8 @@ namespace l3d
 		Temporal,
 	};
 
-	/* Draws scenes with deferred shading, and then the water, the fog and what is transparent in them. Without antialiasing it can be
-	   used several times in a frame, for more scenes or cameras. */
+	/* Draws scenes with deferred shading, and then the water, the fog, and the particles and what is transparent in them.
+	   Without antialiasing it can be used several times in a frame, for more scenes or cameras. */
 	class Renderer
 	{
 	public:
@@ -78,6 +78,9 @@ namespace l3d
 			u32 index{};
 		};
 		DrawnView GetCameraView() const;
+
+		/* Without the offset of the antialiasing */
+		gpu::View CreateStillView(const Camera& camera) const;
 		void PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, DrawBuffers& draws, const DrawnView& view);
 		static gpu::GeometryConstants GetGeometryConstants(Scene& scene, DrawBuffers& draws, const DrawnView& view);
 		lgx::GraphicsPipeline& GetPipeline(DrawnView::Source source, const SurfaceType& surface_type);
@@ -91,7 +94,7 @@ namespace l3d
 		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderWater(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
 		void RenderFog(lgx::CommandBuffer& cmd_buf, const Scene& scene);
-		void RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
+		void RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
 		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target);
 
 		LazyComputePipeline culling_pipeline{};
@@ -103,6 +106,7 @@ namespace l3d
 		LazyGraphicsPipeline fog_pipeline{};
 		LazyGraphicsPipeline transparent_back_pipeline{};
 		LazyGraphicsPipeline transparent_front_pipeline{};
+		LazyGraphicsPipeline particle_pipeline{};
 		LazyGraphicsPipeline tonemapping_pipeline{};
 		bool is_target_srgb{};
 
@@ -114,6 +118,9 @@ namespace l3d
 		lgx::RenderTarget motion{};
 		lgx::DepthStencilBuffer depth{};
 		lgx::RenderTarget light{};
+
+		/* How much of each pixel are particles, if there are any */
+		lgx::RenderTarget particle_share{};
 
 		ShadowMaps shadow_maps;
 		AmbientOcclusion ambient_occlusion;

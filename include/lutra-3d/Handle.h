@@ -20,4 +20,5 @@ namespace l3d
 	using InstanceHandle = Handle<struct InstanceTag>;
 	using LightHandle = Handle<struct LightTag>;
 	using EnvironmentHandle = Handle<struct EnvironmentTag>;
+	using ParticleLookHandle = Handle<struct ParticleLookTag>;
 }

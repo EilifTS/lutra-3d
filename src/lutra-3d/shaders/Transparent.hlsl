@@ -51,8 +51,16 @@ float GetCoverageOfGlass(Surface surface, float3 to_viewer)
     return 1.0 - (1.0 - surface.opacity) * min(entering_light.r, min(entering_light.g, entering_light.b));
 }
 
-// The color is already multiplied by the alpha
-float4 PS(Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
+struct TransparentPixel
+{
+    // Already multiplied by the alpha
+    float4 light : SV_Target0;
+
+    // None of it is a particle, but it hides those behind it
+    float4 particle_share : SV_Target1;
+};
+
+TransparentPixel PS(Varyings input, bool is_front : SV_IsFrontFace)
 {
 #ifdef IS_BACK
     if (is_front)
@@ -78,5 +86,9 @@ float4 PS(Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
     const float3 light = ReflectLight(lighting, sampled.surface, input.relative_position, to_viewer) + sampled.emissive;
     const float3 seen_light = (is_glass ? 1.0 : opacity) * MakeFinite(light);
     const float coverage = is_glass ? GetCoverageOfGlass(sampled.surface, to_viewer) : opacity;
-    return float4(AddFog(lighting, seen_light, coverage, input.relative_position), coverage);
+
+    TransparentPixel output;
+    output.light = float4(AddFog(lighting, seen_light, coverage, input.relative_position), coverage);
+    output.particle_share = float4(0.0, 0.0, 0.0, coverage);
+    return output;
 }

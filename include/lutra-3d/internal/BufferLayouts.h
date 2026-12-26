@@ -120,6 +120,25 @@ namespace l3d::gpu
 		uint draw_index;
 	};
 
+	/* A particle together with its look */
+	struct Particle
+	{
+		float3 position;
+		float size;
+		float3 stretch;
+		float turn;
+		float3 color;
+		float opacity;
+		float3 emissive;
+		float frame;
+
+		/* It is no_texture for a round spot */
+		uint texture_index;
+		uint columns;
+		uint rows;
+		float softness;
+	};
+
 	struct LocalLight
 	{
 		float3 position;

@@ -3,17 +3,17 @@
 #include <lutra-3d/internal/DrawBuffers.h>
 #include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/InstanceTransforms.h>
+#include <lutra-3d/internal/ParticleBuffers.h>
 #include <lutra-gfx/CommandBuffer.h>
 #include <lutra-gfx/GraphicsContext.h>
 #include <lutra-math/Types.h>
-#include <lutra-math/Vector.h>
 #include <span>
 #include <vector>
 
 namespace l3d
 {
 	/* The draws of what can be seen through. What is behind has to be drawn first, so every instance has a draw of its own, and
-	   they are sorted for each camera. */
+	   they are sorted for each camera together with the particles. */
 	class TransparentDraws
 	{
 	public:
@@ -22,18 +22,29 @@ namespace l3d
 		/* Replaces all the instances. Their meshes are those that are given to Sort. */
 		void Set(lgx::GraphicsContext& ctx, std::span<const InstanceDraws::Instance> transparent_instances);
 
-		/* Orders the draws by how far the middle of each instance is from the camera, with the farthest first */
-		void Sort(lgx::CommandBuffer& cmd_buf, std::span<const InstanceDraws::Mesh> meshes, const InstanceTransforms& transforms, const lma::vec3& camera_position);
+		/* Orders everything by how far its middle is from the camera, with the farthest first */
+		void Sort(lgx::CommandBuffer& cmd_buf, std::span<const InstanceDraws::Mesh> meshes, const InstanceTransforms& transforms, ParticleBuffers& particles, const gpu::View& camera_view);
 
-		/* Draws of the same side of the triangles, which follow each other. The back of an instance that has one comes right
-		   before its front, which is in the right order for most shapes without dents. */
+		/* The back of an instance that has one comes right before its front, which is in the right order for most shapes without
+		   dents */
+		enum class Kind
+		{
+			Back,
+			Front,
+			Particle,
+		};
+
+		/* Draws of the same kind that follow each other, or particles in their order */
 		struct Range
 		{
-			bool is_back{};
-			u32 first_draw{};
-			u32 draw_count{};
+			Kind kind{};
+			u32 first{};
+			u32 count{};
 		};
 		const std::vector<Range>& Ranges() const { return ranges; }
+
+		/* Whether there are any in the view of the last camera */
+		bool HasParticles() const { return !particle_order.empty(); }
 
 		DrawBuffers& Buffers() { return buffers; }
 
@@ -41,7 +52,8 @@ namespace l3d
 		u32 CountVisibleInstances(lgx::GraphicsContext& ctx);
 
 	private:
-		void AddDraw(u32 instance_index, const InstanceDraws::Mesh& mesh, bool is_back);
+		void AddDraw(u32 instance_index, const InstanceDraws::Mesh& mesh, Kind side);
+		void AddToRange(Kind kind, u32 index);
 
 		std::vector<InstanceDraws::Instance> instances{};
 		std::vector<Range> ranges{};
@@ -50,9 +62,12 @@ namespace l3d
 		struct Distance
 		{
 			float squared{};
-			u32 position_in_instances{};
+
+			/* The instances come first, and then the particles */
+			u32 position{};
 		};
 		std::vector<Distance> distances{};
+		std::vector<u32> particle_order{};
 		std::vector<gpu::Candidate> candidates{};
 		std::vector<lgx::DrawIndexedArguments> arguments{};
 		std::vector<gpu::Box> boxes{};

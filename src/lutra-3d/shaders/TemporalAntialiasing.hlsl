@@ -145,6 +145,13 @@ float GetNewShare(float2 motion_in_pixels)
     return lerp(share_without_motion, share_in_motion, saturate(length(motion_in_pixels) / fast_motion));
 }
 
+// Particles move, but have no motion that the history could follow. A fast one is in a pixel for a single image, and would
+// hardly be seen if most of the pixel came from the last images.
+float LoadParticleShare(int2 pixel)
+{
+    return constants.particle_share_texture != no_texture ? lgx::textures_2d[constants.particle_share_texture].Load(int3(pixel, 0)).r : 0.0;
+}
+
 // The alpha is the number of images that the pixel is made of
 float4 PS(FullscreenVertex input) : SV_Target0
 {
@@ -166,6 +173,8 @@ float4 PS(FullscreenVertex input) : SV_Target0
     // The first images all count the same. With the usual share, a pixel would show the first of them for a long time.
     const float most_images = 64.0;
     const float image_count = min(lgx::textures_2d[constants.history_texture].SampleLevel(lgx::samplers[lgx::point_clamp], history_position, 0.0).a + 1.0, most_images);
-    const float new_share = max(GetNewShare(motion * size), 1.0 / image_count);
-    return float4(Decompress(RgbFromYCoCg(lerp(history, color, new_share))), image_count);
+    const float particle_share = LoadParticleShare(pixel);
+    const float new_share = max(max(GetNewShare(motion * size), 1.0 / image_count), particle_share);
+    const float remaining_images = min(image_count, 1.0 / max(particle_share, 1.0 / most_images));
+    return float4(Decompress(RgbFromYCoCg(lerp(history, color, new_share))), remaining_images);
 }

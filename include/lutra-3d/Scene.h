@@ -4,6 +4,7 @@
 #include <lutra-3d/JointWeights.h>
 #include <lutra-3d/Lighting.h>
 #include <lutra-3d/Material.h>
+#include <lutra-3d/Particle.h>
 #include <lutra-3d/PipelineCreation.h>
 #include <lutra-3d/Texture.h>
 #include <lutra-3d/Transform.h>
@@ -15,6 +16,7 @@
 #include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/InstanceTransforms.h>
 #include <lutra-3d/internal/LocalShadows.h>
+#include <lutra-3d/internal/ParticleBuffers.h>
 #include <lutra-3d/internal/RangeAllocator.h>
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
@@ -76,15 +78,18 @@ namespace l3d
 		   high. A camera that is not rotated looks at its middle. Light brighter than 65504 becomes that. */
 		EnvironmentHandle AddEnvironment(lgx::HdrImage panorama);
 
-		/* Meshes and materials can not be removed while an instance uses them, textures not while a material does, and the
-		   environment of the sky has to be another one before the next Render. The next UploadChanges waits for the GPU to
-		   finish if a texture or environment was removed. */
+		ParticleLookHandle AddParticleLook(const ParticleLook& look);
+
+		/* Meshes and materials can not be removed while an instance uses them, looks not while a particle does, textures not
+		   while a material or look does, and the environment of the sky has to be another one before the next Render. The next
+		   UploadChanges waits for the GPU to finish if a texture or environment was removed. */
 		void RemoveTexture(TextureHandle texture);
 		void RemoveMesh(MeshHandle mesh);
 		void RemoveMaterial(MaterialHandle material);
 		void RemoveInstance(InstanceHandle instance);
 		void RemoveLight(LightHandle light);
 		void RemoveEnvironment(EnvironmentHandle environment);
+		void RemoveParticleLook(ParticleLookHandle look);
 
 		bool Contains(TextureHandle texture) const { return textures.Contains(texture); }
 		bool Contains(MeshHandle mesh) const { return meshes.Contains(mesh); }
@@ -92,6 +97,7 @@ namespace l3d
 		bool Contains(InstanceHandle instance) const { return instances.Contains(instance); }
 		bool Contains(LightHandle light) const { return lights.Contains(light); }
 		bool Contains(EnvironmentHandle environment) const { return environments.Contains(environment); }
+		bool Contains(ParticleLookHandle look) const { return particle_looks.Contains(look); }
 
 		void SetMaterial(MaterialHandle material, const Material& value);
 		void SetTransform(InstanceHandle instance, const lma::mat4& transform);
@@ -118,6 +124,9 @@ namespace l3d
 		void SetLights(std::span<const LightHandle> changed, std::span<const PointLight> values);
 		void SetLights(std::span<const LightHandle> changed, std::span<const SpotLight> values);
 
+		/* Replaces all the particles in the scene, which is meant to be done in every frame. They can be in any order. */
+		void SetParticles(std::span<const Particle> values);
+
 		/* Records the upload of what changed since the last call. Call it once per frame, before rendering the scene, and
 		   not again before that command buffer has been submitted. */
 		void UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
@@ -140,6 +149,7 @@ namespace l3d
 			lgx::Texture texture{};
 			TextureWrap wrap{};
 			u32 material_count{};
+			u32 particle_look_count{};
 		};
 
 		struct StoredMesh
@@ -206,6 +216,7 @@ namespace l3d
 		void GroupInstances(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadDraws(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadParticles(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
 		SlotMap<TextureTag, StoredTexture> textures{ "texture" };
 		SlotMap<MeshTag, StoredMesh> meshes{ "mesh" };
@@ -213,6 +224,7 @@ namespace l3d
 		SlotMap<InstanceTag, StoredInstance> instances{ "instance" };
 		SlotMap<LightTag, gpu::LocalLight> lights{ "light" };
 		SlotMap<EnvironmentTag, EnvironmentTextures> environments{ "environment" };
+		SlotMap<ParticleLookTag, ParticleLook> particle_looks{ "particle look" };
 
 		RangeAllocator vertex_ranges{};
 		RangeAllocator index_ranges{};
@@ -252,5 +264,12 @@ namespace l3d
 		GrowingBuffer light_buffer;
 		u32 light_count{};
 		LocalShadows local_shadows;
+
+		std::vector<Particle> particles{};
+		bool are_particles_outdated{ false };
+		ParticleBuffers particle_buffers;
+
+		/* Only used to upload the particles, and kept to not allocate memory each time */
+		std::vector<gpu::Particle> uploaded_particles{};
 	};
 }

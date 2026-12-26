@@ -70,6 +70,7 @@ namespace l3d
 			.lighting_buffer = inputs.lighting_buffer,
 			.exposure = std::max(camera.exposure, smallest_exposure),
 			.has_history = history_length > 0 ? 1u : 0u,
+			.particle_share_texture = inputs.particle_share_texture,
 		};
 
 		cmd_buf.Barrier(history, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
