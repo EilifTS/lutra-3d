@@ -16,15 +16,10 @@
 #include "shaders/Lighting.vs.h"
 #include "shaders/LocalLights.ps.h"
 #include "shaders/LocalLights.vs.h"
-#include "shaders/Particles.ps.h"
-#include "shaders/Particles.vs.h"
 #include "shaders/PushConstants.h"
 #include "shaders/SkyWeights.cs.h"
 #include "shaders/Tonemapping.ps.h"
 #include "shaders/Tonemapping.vs.h"
-#include "shaders/Transparent.ps.h"
-#include "shaders/Transparent.vs.h"
-#include "shaders/TransparentBack.ps.h"
 
 namespace l3d
 {
@@ -32,7 +27,6 @@ namespace l3d
 	static constexpr lgx::TextureFormat normal_roughness_occlusion_format = lgx::TextureFormat::RGBA16Float;
 	static constexpr lgx::TextureFormat motion_format = lgx::TextureFormat::RG16Float;
 	static constexpr lgx::TextureFormat light_format = lgx::TextureFormat::RGBA16Float;
-	static constexpr lgx::TextureFormat particle_share_format = lgx::TextureFormat::R8Unorm;
 
 	static lgx::GraphicsPipelineInfo get_geometry_pipeline_info(const SurfaceType& type)
 	{
@@ -47,26 +41,6 @@ namespace l3d
 		if (type.is_cutout)
 		{
 			info.ps_code = GeometryCutout_ps;
-		}
-		return info;
-	}
-
-	static lgx::GraphicsPipelineInfo get_transparent_pipeline_info(bool is_back)
-	{
-		lgx::GraphicsPipelineInfo info{
-			.vs_code = Transparent_vs,
-			.ps_code = Transparent_ps,
-			.ds_info = { .depth_enabled = true, .depth_write_enabled = false },
-			.cull_back_faces = true,
-			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
-			.color_formats = { light_format, particle_share_format },
-			.push_constant_size = sizeof(gpu::TransparentConstants),
-		};
-		if (is_back)
-		{
-			/* A pipeline can only leave out the backs of triangles, so this shader does it with the fronts */
-			info.ps_code = TransparentBack_ps;
-			info.cull_back_faces = false;
 		}
 		return info;
 	}
@@ -99,16 +73,6 @@ namespace l3d
 			.color_formats = { light_format },
 			.push_constant_size = sizeof(gpu::FogConstants),
 		}, pipeline_creation)
-		, transparent_back_pipeline(ctx, get_transparent_pipeline_info(true), pipeline_creation)
-		, transparent_front_pipeline(ctx, get_transparent_pipeline_info(false), pipeline_creation)
-		, particle_pipeline(ctx, {
-			.vs_code = Particles_vs,
-			.ps_code = Particles_ps,
-			.ds_info = { .depth_enabled = true, .depth_write_enabled = false },
-			.blend_mode = lgx::BlendMode::PremultipliedAlpha,
-			.color_formats = { light_format, particle_share_format },
-			.push_constant_size = sizeof(gpu::ParticleConstants),
-		}, pipeline_creation)
 		, tonemapping_pipeline(ctx, {
 			.vs_code = Tonemapping_vs,
 			.ps_code = Tonemapping_ps,
@@ -121,6 +85,7 @@ namespace l3d
 		, shadow_maps(ctx, pipeline_creation)
 		, ambient_occlusion(ctx, pipeline_creation)
 		, water_surface(ctx, light_format, motion_format, pipeline_creation)
+		, transparent_pass(ctx, light_format, pipeline_creation)
 		, temporal_antialiasing(ctx, light_format, pipeline_creation)
 		, bloom(ctx, pipeline_creation)
 	{
@@ -188,9 +153,9 @@ namespace l3d
 		depth = lgx::DepthStencilBuffer(ctx, width, height, lgx::DepthStencilFormat::D32);
 		motion = lgx::RenderTarget(ctx, width, height, motion_format);
 		light = lgx::RenderTarget(ctx, width, height, light_format);
-		particle_share = lgx::RenderTarget(ctx, width, height, particle_share_format);
 		ambient_occlusion.CreateRenderTargets(ctx, width, height);
 		water_surface.RemoveRenderTargets();
+		transparent_pass.CreateRenderTarget(ctx, width, height);
 		bloom.CreateTexture(ctx, width, height);
 		CreateHistory(ctx, width, height);
 	}
@@ -219,7 +184,7 @@ namespace l3d
 				.depth_texture = depth.Index(),
 				.view_buffer = view_buffer.Index(),
 				.lighting_buffer = lighting_buffer.Index(),
-				.particle_share_texture = scene.transparent_draws.HasParticles() ? particle_share.Index() : gpu::no_texture,
+				.particle_share_texture = scene.transparent_draws.HasParticles() ? transparent_pass.ParticleShareTexture() : gpu::no_texture,
 			};
 			light_texture = temporal_antialiasing.Blend(cmd_buf, inputs, camera);
 		}
@@ -548,47 +513,22 @@ namespace l3d
 
 		DrawBuffers& draws = scene.transparent_draws.Buffers();
 		PickVisibleInstances(cmd_buf, scene, draws, GetCameraView());
-		const gpu::TransparentConstants constants{
-			.geometry = GetGeometryConstants(scene, draws, GetCameraView()),
-			.lighting_buffer = lighting_buffer.Index(),
-			.light_buffer = scene.light_buffer.Current().Index(),
-			.light_count = scene.light_count,
+
+		const TransparentPass::Targets targets{ .light = light, .depth = depth };
+		const TransparentPass::Contents contents{
+			.draws = scene.transparent_draws,
+			.mesh_indices = scene.mesh_buffers.Indices(),
+			.particles = scene.particle_buffers,
 		};
-		const gpu::ParticleConstants particle_constants{
-			.particle_buffer = scene.particle_buffers.Particles().Index(),
-			.view_buffer = view_buffer.Index(),
+		const gpu::GeometryConstants geometry = GetGeometryConstants(scene, draws, GetCameraView());
+		const TransparentPass::Inputs inputs{
+			.geometry = geometry,
 			.lighting_buffer = lighting_buffer.Index(),
 			.light_buffer = scene.light_buffer.Current().Index(),
 			.light_count = scene.light_count,
-			.depth_texture = depth.Index(),
 			.exposure = camera.exposure,
 		};
-
-		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
-		cmd_buf.Barrier(particle_share, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
-		cmd_buf.BeginRendering({
-			.color_targets = { { .view = light.DefaultView() }, { .view = particle_share.DefaultView(), .clear_color = lgx::Color{} } },
-			.depth_target = { .view = depth.DefaultView(), .is_read_only = true },
-			.width = Width(),
-			.height = Height(),
-		});
-		for (const TransparentDraws::Range& range : scene.transparent_draws.Ranges())
-		{
-			if (range.kind == TransparentDraws::Kind::Particle)
-			{
-				cmd_buf.BindPipeline(particle_pipeline.Get());
-				cmd_buf.PushConstants(&particle_constants, sizeof(particle_constants));
-				cmd_buf.BindIndexBuffer(scene.particle_buffers.Indices(), lgx::IndexFormat::U32);
-				cmd_buf.DrawIndexed(gpu::particle_index_count * range.count, 1, gpu::particle_index_count * range.first);
-				continue;
-			}
-			cmd_buf.BindPipeline(range.kind == TransparentDraws::Kind::Back ? transparent_back_pipeline.Get() : transparent_front_pipeline.Get());
-			cmd_buf.PushConstants(&constants, sizeof(constants));
-			cmd_buf.BindIndexBuffer(scene.mesh_buffers.Indices(), lgx::IndexFormat::U32);
-			cmd_buf.DrawIndexedIndirect(draws.Arguments(), range.count, range.first * sizeof(lgx::DrawIndexedArguments));
-		}
-		cmd_buf.EndRendering();
-		cmd_buf.Barrier(particle_share, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);
+		transparent_pass.Render(cmd_buf, targets, contents, inputs);
 	}
 
 	void Renderer::RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target)

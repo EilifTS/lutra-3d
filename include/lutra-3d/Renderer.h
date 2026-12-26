@@ -9,6 +9,7 @@
 #include <lutra-3d/internal/ShadowMaps.h>
 #include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-3d/internal/TemporalAntialiasing.h>
+#include <lutra-3d/internal/TransparentPass.h>
 #include <lutra-3d/internal/WaterSurface.h>
 #include <lutra-gfx/Buffer.h>
 #include <lutra-gfx/CommandBuffer.h>
@@ -104,9 +105,6 @@ namespace l3d
 		LazyGraphicsPipeline lighting_pipeline{};
 		LazyGraphicsPipeline local_light_pipeline{};
 		LazyGraphicsPipeline fog_pipeline{};
-		LazyGraphicsPipeline transparent_back_pipeline{};
-		LazyGraphicsPipeline transparent_front_pipeline{};
-		LazyGraphicsPipeline particle_pipeline{};
 		LazyGraphicsPipeline tonemapping_pipeline{};
 		bool is_target_srgb{};
 
@@ -119,12 +117,10 @@ namespace l3d
 		lgx::DepthStencilBuffer depth{};
 		lgx::RenderTarget light{};
 
-		/* How much of each pixel are particles, if there are any */
-		lgx::RenderTarget particle_share{};
-
 		ShadowMaps shadow_maps;
 		AmbientOcclusion ambient_occlusion;
 		WaterSurface water_surface;
+		TransparentPass transparent_pass;
 
 		/* Only has a history with temporal antialiasing */
 		TemporalAntialiasing temporal_antialiasing;
