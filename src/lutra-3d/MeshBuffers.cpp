@@ -17,10 +17,12 @@ namespace l3d
 	{
 	}
 
+	/* Rounds without std::lround, which is a slow function call for every vertex */
 	static u32 pack_snorm16(float value)
 	{
 		constexpr float largest_snorm16 = 32767.0f;
-		return static_cast<u16>(static_cast<s16>(std::lround(std::clamp(value, -1.0f, 1.0f) * largest_snorm16)));
+		const float scaled = std::clamp(value, -1.0f, 1.0f) * largest_snorm16;
+		return static_cast<u16>(static_cast<s16>(scaled + std::copysign(0.5f, scaled)));
 	}
 
 	/* Two 16 bit coordinates on an octahedron that is folded out into a square. DecodeOctahedral of Octahedral.hlsli is
