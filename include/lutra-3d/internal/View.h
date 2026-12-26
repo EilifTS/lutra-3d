@@ -2,6 +2,7 @@
 #include <lutra-3d/Camera.h>
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-math/Vector.h>
+#include <array>
 
 namespace l3d
 {
@@ -43,7 +44,32 @@ namespace l3d
 	};
 	gpu::View CreateLightView(const lma::vec3& light_position, const LightView& light_view, u32 shadow_map);
 
-	/* Whether any of a sphere may be in the view of a camera. It misses some spheres near the corners of the view, but never
-	   one that is seen. */
-	bool MayBeInView(const gpu::View& camera_view, const lma::vec3& center, float radius);
+	/* The planes at the sides of the view of a camera. They all go through the camera. */
+	class ViewSides
+	{
+	public:
+		explicit ViewSides(const gpu::View& camera_view);
+
+		/* Whether any of a sphere may be in the view. It is wrong for some spheres near the corners of the view, but never for
+		   one that is seen. Inline since it is for every particle. */
+		bool MayContain(const lma::vec3& center, float radius) const
+		{
+			/* What is behind the camera is outside of one of the planes, or around the camera */
+			const lma::vec3 relative_center = center - camera_position;
+			for (const lma::vec3& normal : normals)
+			{
+				if (lma::vec3::Dot(normal, relative_center) < -radius)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+	private:
+		lma::vec3 camera_position{};
+
+		/* They point into the view */
+		std::array<lma::vec3, 4> normals{};
+	};
 }

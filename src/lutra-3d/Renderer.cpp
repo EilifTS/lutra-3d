@@ -303,12 +303,12 @@ namespace l3d
 
 	void Renderer::RenderLocalShadows(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera)
 	{
-		const gpu::View camera_view = CreateStillView(camera);
+		const ViewSides view_sides(CreateStillView(camera));
 		const std::span<LocalShadows::Light> lights = scene.local_shadows.Lights();
 		for (u32 light_index = 0; light_index < lights.size(); light_index++)
 		{
 			LocalShadows::Light& light = lights[light_index];
-			if (light.shadow_maps.empty() || !MayBeInView(camera_view, light.position, light.range))
+			if (light.shadow_maps.empty() || !view_sides.MayContain(light.position, light.range))
 			{
 				continue;
 			}

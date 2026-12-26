@@ -1,7 +1,6 @@
 #include <lutra-3d/internal/TransparentDraws.h>
 #include <lutra-3d/internal/View.h>
 #include <algorithm>
-#include <tuple>
 
 namespace l3d
 {
@@ -45,20 +44,18 @@ namespace l3d
 			const lma::vec3 middle = transform_position(transforms.Get(instances[i].instance_index), meshes[instances[i].mesh_index].box.center);
 			distances.push_back({ .squared = get_squared_distance(middle), .position = i });
 		}
+		const ViewSides view_sides(camera_view);
 		for (u32 i = 0; i < particles.Spheres().size(); i++)
 		{
 			const ParticleBuffers::Sphere& sphere = particles.Spheres()[i];
-			if (MayBeInView(camera_view, sphere.center, sphere.radius))
+			if (view_sides.MayContain(sphere.center, sphere.radius))
 			{
 				distances.push_back({ .squared = get_squared_distance(sphere.center), .position = instance_count + i });
 			}
 		}
 
 		/* Those that are equally far away need a fixed order too, or they would flicker */
-		std::ranges::sort(distances, [](const Distance& a, const Distance& b)
-			{
-				return std::tie(b.squared, a.position) < std::tie(a.squared, b.position);
-			});
+		SortFarthestFirst(distances, distance_scratch);
 
 		ranges.clear();
 		particle_order.clear();

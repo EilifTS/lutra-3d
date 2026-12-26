@@ -1,5 +1,6 @@
 #pragma once
 #include <lutra-3d/internal/BufferLayouts.h>
+#include <lutra-3d/internal/DistanceSorting.h>
 #include <lutra-3d/internal/DrawBuffers.h>
 #include <lutra-3d/internal/InstanceDraws.h>
 #include <lutra-3d/internal/InstanceTransforms.h>
@@ -59,15 +60,10 @@ namespace l3d
 		std::vector<InstanceDraws::Instance> instances{};
 		std::vector<Range> ranges{};
 
-		/* Only used by Sort, and kept to not allocate memory for each */
-		struct Distance
-		{
-			float squared{};
-
-			/* The instances come first, and then the particles */
-			u32 position{};
-		};
+		/* Only used by Sort, and kept to not allocate memory for each. In the positions of the distances, the instances come
+		   first, and then the particles. */
 		std::vector<Distance> distances{};
+		std::vector<Distance> distance_scratch{};
 		std::vector<u32> particle_order{};
 		std::vector<gpu::Candidate> candidates{};
 		std::vector<lgx::DrawIndexedArguments> arguments{};

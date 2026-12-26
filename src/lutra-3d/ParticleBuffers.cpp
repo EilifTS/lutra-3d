@@ -33,12 +33,14 @@ namespace l3d
 	{
 		static constexpr std::array<u32, gpu::particle_index_count> corners = { 0, 1, 2, 2, 1, 3 };
 
-		indices.clear();
+		indices.resize(particle_indices.size() * corners.size());
+		size_t next_index = 0;
 		for (const u32 particle_index : particle_indices)
 		{
 			for (const u32 corner : corners)
 			{
-				indices.push_back(gpu::particle_corner_count * particle_index + corner);
+				indices[next_index] = gpu::particle_corner_count * particle_index + corner;
+				next_index++;
 			}
 		}
 		index_buffer.Replace(cmd_buf, indices.data(), indices.size() * sizeof(u32));

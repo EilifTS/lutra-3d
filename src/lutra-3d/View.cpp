@@ -115,25 +115,23 @@ namespace l3d
 		};
 	}
 
-	bool MayBeInView(const gpu::View& camera_view, const lma::vec3& center, float radius)
+	ViewSides::ViewSides(const gpu::View& camera_view)
+		: camera_position(camera_view.camera_position)
 	{
-		const lma::vec3 relative_center = center - camera_view.camera_position;
 		const auto get_row = [&camera_view](int row)
 		{
 			const int first = 4 * row;
 			return lma::vec3(camera_view.clip_from_relative[first], camera_view.clip_from_relative[first + 1], camera_view.clip_from_relative[first + 2]);
 		};
+		const lma::vec3 right = get_row(0);
+		const lma::vec3 up = get_row(1);
 		const lma::vec3 forward = get_row(3);
 
-		/* The planes at the sides of the view go through the camera. What is behind it is outside of one of them, or around
-		   the camera. */
-		for (const lma::vec3& plane : { forward + get_row(0), forward - get_row(0), forward + get_row(1), forward - get_row(1) })
-		{
-			if (lma::vec3::Dot(plane, relative_center) < -radius * std::sqrt(lma::vec3::Dot(plane, plane)))
-			{
-				return false;
-			}
-		}
-		return true;
+		normals = {
+			(forward + right).GetNormalized(),
+			(forward - right).GetNormalized(),
+			(forward + up).GetNormalized(),
+			(forward - up).GetNormalized(),
+		};
 	}
 }

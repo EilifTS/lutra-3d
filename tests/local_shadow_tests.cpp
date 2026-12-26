@@ -396,11 +396,11 @@ TEST(LocalShadow, OfALampOutsideOfTheView_IsSeenInIt)
 	}
 }
 
-TEST(View, MayBeInView_IsWhetherASphereReachesIntoTheView)
+TEST(ViewSides, MayContain_IsWhetherASphereReachesIntoTheView)
 {
 	const l3d::Camera camera{ .position = { 10.0f, 20.0f, 30.0f }, .vertical_field_of_view = lma::Angle::FromDegrees(90.0f) };
-	const l3d::gpu::View view = l3d::CreateCameraView(camera, l3d::GetCameraRays(camera, 2.0f), {});
-	const auto may_be_in_view = [&](const lma::vec3& relative_center, float radius) { return l3d::MayBeInView(view, camera.position + relative_center, radius); };
+	const l3d::ViewSides view_sides(l3d::CreateCameraView(camera, l3d::GetCameraRays(camera, 2.0f), {}));
+	const auto may_be_in_view = [&](const lma::vec3& relative_center, float radius) { return view_sides.MayContain(camera.position + relative_center, radius); };
 
 	EXPECT_TRUE(may_be_in_view({ 0.0f, 0.0f, -10.0f }, 0.1f));
 	EXPECT_TRUE(may_be_in_view({ 19.0f, 0.0f, -10.0f }, 0.1f));
