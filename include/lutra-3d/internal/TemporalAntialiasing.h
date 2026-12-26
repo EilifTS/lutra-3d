@@ -24,8 +24,11 @@ namespace l3d
 		   pixel. The first is not moved, so that a single image is the same as without antialiasing. */
 		lma::vec2 GetJitter() const;
 
+		/* Whether the next image is blended with others */
+		bool HasHistory() const { return history_length > 0; }
+
 		/* The camera of the last image, or the one that is given if there is none */
-		const Camera& GetPreviousCamera(const Camera& camera) const { return history_length > 0 ? previous_camera : camera; }
+		const Camera& GetPreviousCamera(const Camera& camera) const { return HasHistory() ? previous_camera : camera; }
 
 		/* The indices of what the shader reads */
 		struct Inputs

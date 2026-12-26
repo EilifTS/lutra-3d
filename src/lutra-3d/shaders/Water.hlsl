@@ -2,6 +2,7 @@
 #include "LitSurface.hlsli"
 #include "Motion.hlsli"
 #include "PushConstants.h"
+#include "ScreenReflection.hlsli"
 #include "SurfaceLighting.hlsli"
 #include "Waves.hlsli"
 
@@ -242,6 +243,29 @@ float3 GetLightFromBelow(LightingParameters lighting, WaterParameters water, Sur
     return light;
 }
 
+// From the sky and from what is above the water
+float3 GetReflectedLight(View view, LightingParameters lighting, Surface surface, float4 pixel_position, float3 relative_position, float3 to_viewer)
+{
+    const float3 direction = GetMainReflection(surface, to_viewer);
+    const float3 skylight = GetBlurredSkyInFog(lighting, relative_position, direction, surface.roughness);
+    const bool goes_into_water = direction.y <= 0.0;
+    if (constants.blurred_light_texture == no_texture || goes_into_water)
+    {
+        return skylight;
+    }
+
+    // The waves are not blended with the last images, so nothing changes between them
+    const float step_offset = GetPattern(uint2(pixel_position.xy), 0.0);
+    ReflectedImage image;
+    image.light_texture = constants.blurred_light_texture;
+    image.depth_texture = constants.depth_behind_texture;
+    image.normal_texture = constants.normal_texture;
+    image.distance = constants.reflection_distance;
+    image.lowest_height = water_buffers[constants.water_buffer][0].height_from_camera;
+    const Reflection reflection = FindReflection(view, lighting, image, surface, relative_position, direction, GetReflectionDeviation(surface.roughness), step_offset);
+    return lerp(skylight, reflection.light, reflection.share);
+}
+
 float2 GetMotionOfSurface(WaterParameters water, float2 position_without_waves, float3 relative_position)
 {
     // Every wave has another speed, so what is seen of them is different in each image. Far away none are seen, and the
@@ -282,12 +306,12 @@ WaterPixel PS(Varyings input)
 
     const float3 up = float3(0.0, 1.0, 0.0);
     const float sun_visibility = GetSunVisibility(constants.view_buffer, lighting, input.relative_position, up);
-    const float3 camera_position = view_buffers[constants.view_buffer][camera_view].camera_position;
+    const View view = view_buffers[constants.view_buffer][camera_view];
     float3 light = sun_visibility * ReflectDirectionalLight(surface, to_viewer, lighting.direction_to_sun, lighting.sun_illuminance);
-    light += ReflectLocalLights(lighting, constants.light_buffer, constants.light_count, surface, camera_position, input.relative_position, to_viewer);
+    light += ReflectLocalLights(lighting, constants.light_buffer, constants.light_count, surface, view.camera_position, input.relative_position, to_viewer);
 
     const float reflected_share = GetReflectedShare(slope_variance, saturate(dot(surface.normal, to_viewer)));
-    light += reflected_share * GetBlurredSkyInFog(lighting, input.relative_position, GetMainReflection(surface, to_viewer), surface.roughness);
+    light += reflected_share * GetReflectedLight(view, lighting, surface, input.position, input.relative_position, to_viewer);
     light += (1.0 - reflected_share) * GetLightFromBelow(lighting, water, surface, input.position.xy, input.relative_position, to_viewer, sun_visibility);
 
     WaterPixel output;

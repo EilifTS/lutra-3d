@@ -39,6 +39,11 @@ namespace l3d
 
 			/* From TemporalAntialiasing, whose images the waves are not blended with while they move */
 			lma::vec2 jitter{};
+
+			/* From ScreenReflections, or gpu::no_texture to only reflect the sky and the lights */
+			u32 blurred_light_texture{};
+			u32 normal_texture{};
+			float reflection_distance{};
 		};
 
 		void Render(lgx::CommandBuffer& cmd_buf, const Water& water, const lma::vec3& camera_position, const Targets& targets, const Inputs& inputs);

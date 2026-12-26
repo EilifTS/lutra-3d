@@ -51,6 +51,16 @@ float3 AddFog(LightingParameters lighting, float3 light, float coverage, float3 
     return transmittance * light + (1.0 - transmittance) * coverage * GetFogLight(lighting, direction);
 }
 
+// Light that gets to a position, which is relative to the camera, from a distance in a direction
+float3 AddFogOnTheWay(LightingParameters lighting, float3 light, float3 relative_position, float3 direction, float distance)
+{
+    if (lighting.fog.density == 0.0)
+    {
+        return light;
+    }
+    return lerp(GetFogLight(lighting, direction), light, GetFogTransmittance(lighting.fog, relative_position, direction, distance));
+}
+
 // The average light from around a direction, as it is seen from a position that is relative to the camera
 float3 GetBlurredSkyInFog(LightingParameters lighting, float3 relative_position, float3 direction, float roughness)
 {

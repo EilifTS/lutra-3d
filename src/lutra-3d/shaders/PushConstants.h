@@ -127,6 +127,41 @@ namespace l3d::gpu
 		uint occlusion_texture;
 	};
 
+	struct BlurredLightConstants
+	{
+		uint source_texture;
+		uint source_mip;
+		uint target_image;
+
+		/* Whether the source is the image itself, which is only copied */
+		uint is_first;
+	};
+	static const uint blurred_light_group_size = 8;
+
+	struct ScreenReflectionsConstants
+	{
+		GeometryTextures textures;
+		uint view_buffer;
+		uint lighting_buffer;
+
+		/* The one that was used for the light that is already there */
+		uint occlusion_texture;
+
+		/* The image so far, with blurrier mips */
+		uint blurred_light_texture;
+
+		/* How far away something can be to be reflected */
+		float distance;
+
+		/* Relative to the camera. Reflections end there, since the water is not in the image yet. */
+		float lowest_height;
+
+		/* Whether this image is blended with those before it. They have different shifts, from -0.5 to 0.5, to look in other
+		   directions and at other distances. */
+		uint has_history;
+		float pattern_shift[2];
+	};
+
 	struct LocalLightConstants
 	{
 		GeometryTextures textures;
@@ -158,6 +193,11 @@ namespace l3d::gpu
 		/* Copies of the image without the water */
 		uint light_behind_texture;
 		uint depth_behind_texture;
+
+		/* What ScreenReflection.hlsli needs. The first is no_texture if only the sky and the lights are reflected. */
+		uint blurred_light_texture;
+		uint normal_texture;
+		float reflection_distance;
 	};
 
 	/* The surface consists of rings around the camera with squares between them, and is drawn in equal sectors. The rings go

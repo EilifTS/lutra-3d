@@ -18,12 +18,13 @@ namespace
 	constexpr float quarter_turn = static_cast<float>(lma::pi / 2.0);
 
 	/* Things that are only lit by a sky with the same color in every direction. They are dark if nothing else is said, since
-	   light that bounces between them would change how much there is. */
+	   light that bounces between them would change how much there is. Reflections of the image would replace what the
+	   occlusion does to those of the sky. */
 	struct OcclusionTest : SceneTest
 	{
 		explicit OcclusionTest(float occlusion_distance)
 		{
-			scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform(white * sky_brightness) };
+			scene.lighting = { .sun = no_sun, .sky = l3d::Sky::Uniform(white * sky_brightness), .reflection_distance = 0.0f };
 			scene.lighting.sky.occlusion_distance = occlusion_distance;
 		}
 

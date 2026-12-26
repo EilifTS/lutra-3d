@@ -338,6 +338,7 @@ TEST(Renderer, SceneWithEverything_TimesEachPartOfTheWork)
 		"Ambient occlusion",
 		"Sun and sky",
 		"Local lights",
+		"Reflections",
 		"Water",
 		"Fog",
 		"Transparent things and particles",
@@ -352,7 +353,7 @@ TEST(Renderer, PartsWithNothingToDo_AreNotTimed)
 {
 	SceneTest test{};
 	test.camera.bloom = 0.0f;
-	test.scene.lighting = { .sun = { .illuminance = {} }, .sky = l3d::Sky::Uniform({}) };
+	test.scene.lighting = { .sun = { .illuminance = {} }, .sky = l3d::Sky::Uniform({}), .reflection_distance = 0.0f };
 	test.scene.AddLight(l3d::PointLight{});
 
 	EXPECT_EQ(get_timed_parts(test), (std::vector<std::string>{ "Scene changes", "Geometry", "Sun and sky", "Local lights", "Tonemapping" }));

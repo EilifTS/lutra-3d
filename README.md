@@ -148,6 +148,19 @@ Reflections of the sky are hidden in the same way, by what is in the way of them
 the sky also reflects some light. It is taken to have the same color as the surface itself, so bright surfaces get less
 dark in corners than dark ones do.
 
+Smooth surfaces also reflect the other things in the image, up to the `reflection_distance` of the lighting, which is 100 by
+default. Zero turns that off, which saves time:
+
+```cpp
+scene.lighting.reflection_distance = 0.0f;
+```
+
+They can not reflect what is outside of the image, behind something else or facing away from them, and only show the sky
+there. Reflections that go back towards the camera fade out, since the image has little of what is in them. Transparent
+things, particles and water are not reflected either, and transparent things only reflect the sky and the lights. The rougher
+a surface is, the blurrier its reflections are, and from a `roughness` of 0.5 there are none. Their outlines are only blurry
+with temporal antialiasing. The memory for this is about 39 MB on the GPU for an image of 2560 x 1440.
+
 Point lights and spot lights are added to the scene, and can be changed or removed with their handle:
 
 ```cpp
@@ -231,10 +244,10 @@ The water goes to the horizon in every direction, so the ground has to be above 
 through the water, and its color, come from its `absorption` and `scattering`. Both use meters, and so do the speeds of the
 wind and the waves.
 
-The water reflects the sky, the sun and the lights, but not other things in the scene. It can only be seen from above, and what
-is transparent below the surface is hidden by it. Like for transparent things, every light in the scene is looked at for each
-pixel of the water. Temporal antialiasing leaves out waves that move, which stay sharp but can have rough edges where they meet
-other things. Setting `scene.water` to `std::nullopt` removes it, which saves time.
+The water reflects the sky, the sun, the lights and what else is in the image, like smooth surfaces do. It can only be seen
+from above, and what is transparent below the surface is hidden by it. Like for transparent things, every light in the scene
+is looked at for each pixel of the water. Temporal antialiasing leaves out waves that move, which stay sharp but can have
+rough edges where they meet other things. Setting `scene.water` to `std::nullopt` removes it, which saves time.
 
 `samples/sample1.cpp` is a complete program.
 

@@ -152,6 +152,9 @@ namespace l3d
 			.wave_tile_buffer = wave_tiles.TileBufferIndex(),
 			.light_behind_texture = light_behind.Index(),
 			.depth_behind_texture = depth_behind.Index(),
+			.blurred_light_texture = inputs.blurred_light_texture,
+			.normal_texture = inputs.normal_texture,
+			.reflection_distance = inputs.reflection_distance,
 		};
 
 		cmd_buf.Barrier(targets.light, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);

@@ -93,5 +93,9 @@ namespace l3d
 	{
 		Sun sun{};
 		Sky sky{};
+
+		/* Smooth surfaces and water reflect the other things in the image that are up to this far away, and otherwise only the
+		   sky and the lights. Zero turns that off, which saves time. */
+		float reflection_distance{ 100.0f };
 	};
 }

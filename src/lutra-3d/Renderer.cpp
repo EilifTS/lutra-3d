@@ -3,6 +3,7 @@
 #include <lutra-gfx/GpuTimer.h>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <span>
 
@@ -85,6 +86,7 @@ namespace l3d
 		, lighting_buffer(ctx, sizeof(gpu::LightingParameters), lgx::BufferType::StorageBuffer)
 		, shadow_maps(ctx, pipeline_creation)
 		, ambient_occlusion(ctx, pipeline_creation)
+		, screen_reflections(ctx, light_format, pipeline_creation)
 		, water_surface(ctx, light_format, motion_format, pipeline_creation)
 		, transparent_pass(ctx, light_format, pipeline_creation)
 		, temporal_antialiasing(ctx, light_format, pipeline_creation)
@@ -155,6 +157,7 @@ namespace l3d
 		motion = lgx::RenderTarget(ctx, width, height, motion_format);
 		light = lgx::RenderTarget(ctx, width, height, light_format);
 		ambient_occlusion.CreateRenderTargets(ctx, width, height);
+		screen_reflections.RemoveTexture();
 		water_surface.RemoveRenderTargets();
 		transparent_pass.CreateRenderTarget(ctx, width, height);
 		bloom.CreateTexture(ctx, width, height);
@@ -168,8 +171,10 @@ namespace l3d
 		RenderLocalShadows(cmd_buf, scene, camera);
 
 		RenderGeometry(cmd_buf, scene);
-		RenderSunAndSky(cmd_buf, scene.lighting.sky);
+		const u32 occlusion_texture = ambient_occlusion.Render(cmd_buf, GetGeometryTextures(), lighting_buffer.Index(), scene.lighting.sky, temporal_antialiasing.GetJitter());
+		RenderSunAndSky(cmd_buf, occlusion_texture);
 		RenderLocalLights(cmd_buf, scene);
+		RenderReflections(cmd_buf, scene, camera.position, occlusion_texture);
 		RenderWater(cmd_buf, scene, camera.position);
 		RenderFog(cmd_buf, scene);
 		RenderTransparent(cmd_buf, scene, camera);
@@ -431,7 +436,7 @@ namespace l3d
 		cmd_buf.Barrier(depth, lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::DepthRead);
 	}
 
-	static gpu::GeometryTextures get_indices(const lgx::RenderTarget& base_color_metallic, const lgx::RenderTarget& normal_roughness_occlusion, const lgx::DepthStencilBuffer& depth)
+	gpu::GeometryTextures Renderer::GetGeometryTextures() const
 	{
 		return {
 			.base_color_metallic = base_color_metallic.Index(),
@@ -440,17 +445,15 @@ namespace l3d
 		};
 	}
 
-	void Renderer::RenderSunAndSky(lgx::CommandBuffer& cmd_buf, const Sky& sky)
+	void Renderer::RenderSunAndSky(lgx::CommandBuffer& cmd_buf, u32 occlusion_texture)
 	{
-		const gpu::GeometryTextures textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth);
+		const lgx::GpuTimer timer(cmd_buf, "Sun and sky");
 		const gpu::LightingConstants constants{
-			.textures = textures,
+			.textures = GetGeometryTextures(),
 			.view_buffer = view_buffer.Index(),
 			.lighting_buffer = lighting_buffer.Index(),
-			.occlusion_texture = ambient_occlusion.Render(cmd_buf, textures, lighting_buffer.Index(), sky, temporal_antialiasing.GetJitter()),
+			.occlusion_texture = occlusion_texture,
 		};
-
-		const lgx::GpuTimer timer(cmd_buf, "Sun and sky");
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
 		DrawFullscreen(cmd_buf, lighting_pipeline.Get(), constants, light.DefaultView(), Width(), Height());
 	}
@@ -464,7 +467,7 @@ namespace l3d
 
 		const lgx::GpuTimer timer(cmd_buf, "Local lights");
 		const gpu::LocalLightConstants constants{
-			.textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth),
+			.textures = GetGeometryTextures(),
 			.view_buffer = view_buffer.Index(),
 			.lighting_buffer = lighting_buffer.Index(),
 			.light_buffer = scene.light_buffer.Current().Index(),
@@ -483,6 +486,26 @@ namespace l3d
 		cmd_buf.EndRendering();
 	}
 
+	void Renderer::RenderReflections(lgx::CommandBuffer& cmd_buf, const Scene& scene, const lma::vec3& camera_position, u32 occlusion_texture)
+	{
+		const float distance = scene.lighting.reflection_distance;
+		if (distance <= 0.0f)
+		{
+			return;
+		}
+
+		const ScreenReflections::Inputs inputs{
+			.view_buffer = view_buffer.Index(),
+			.lighting_buffer = lighting_buffer.Index(),
+			.occlusion_texture = occlusion_texture,
+			.distance = distance,
+			.lowest_height = scene.water ? scene.water->height - camera_position.y() : std::numeric_limits<float>::lowest(),
+			.has_history = temporal_antialiasing.HasHistory(),
+			.pattern_shift = temporal_antialiasing.GetJitter(),
+		};
+		screen_reflections.Render(cmd_buf, light, GetGeometryTextures(), inputs);
+	}
+
 	void Renderer::RenderWater(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position)
 	{
 		if (!scene.water)
@@ -492,12 +515,16 @@ namespace l3d
 
 		const lgx::GpuTimer timer(cmd_buf, "Water");
 		const WaterSurface::Targets targets{ .light = light, .motion = motion, .depth = depth };
+		const float reflection_distance = scene.lighting.reflection_distance;
 		const WaterSurface::Inputs inputs{
 			.view_buffer = view_buffer.Index(),
 			.lighting_buffer = lighting_buffer.Index(),
 			.light_buffer = scene.light_buffer.Current().Index(),
 			.light_count = scene.light_count,
 			.jitter = temporal_antialiasing.GetJitter(),
+			.blurred_light_texture = reflection_distance > 0.0f ? screen_reflections.BlurredLightTexture() : gpu::no_texture,
+			.normal_texture = normal_roughness_occlusion.Index(),
+			.reflection_distance = reflection_distance,
 		};
 		water_surface.Render(cmd_buf, *scene.water, camera_position, targets, inputs);
 	}
@@ -511,7 +538,7 @@ namespace l3d
 
 		const lgx::GpuTimer timer(cmd_buf, "Fog");
 		const gpu::FogConstants constants{
-			.textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth),
+			.textures = GetGeometryTextures(),
 			.lighting_buffer = lighting_buffer.Index(),
 		};
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);

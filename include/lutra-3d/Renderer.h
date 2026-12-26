@@ -6,6 +6,7 @@
 #include <lutra-3d/internal/Bloom.h>
 #include <lutra-3d/internal/DrawBuffers.h>
 #include <lutra-3d/internal/LazyPipeline.h>
+#include <lutra-3d/internal/ScreenReflections.h>
 #include <lutra-3d/internal/ShadowMaps.h>
 #include <lutra-3d/internal/SurfaceType.h>
 #include <lutra-3d/internal/TemporalAntialiasing.h>
@@ -25,6 +26,7 @@ namespace l3d
 	namespace gpu
 	{
 		struct GeometryConstants;
+		struct GeometryTextures;
 	}
 
 	enum class Antialiasing
@@ -91,8 +93,12 @@ namespace l3d
 		void RenderLocalShadows(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
 		void RenderShadowMap(lgx::CommandBuffer& cmd_buf, Scene& scene, lgx::DepthStencilBuffer& shadow_map, const DrawnView& view);
 		void RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene);
-		void RenderSunAndSky(lgx::CommandBuffer& cmd_buf, const Sky& sky);
+		gpu::GeometryTextures GetGeometryTextures() const;
+
+		/* The occlusion texture is what AmbientOcclusion::Render returns */
+		void RenderSunAndSky(lgx::CommandBuffer& cmd_buf, u32 occlusion_texture);
 		void RenderLocalLights(lgx::CommandBuffer& cmd_buf, Scene& scene);
+		void RenderReflections(lgx::CommandBuffer& cmd_buf, const Scene& scene, const lma::vec3& camera_position, u32 occlusion_texture);
 		void RenderWater(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
 		void RenderFog(lgx::CommandBuffer& cmd_buf, const Scene& scene);
 		void RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
@@ -119,6 +125,7 @@ namespace l3d
 
 		ShadowMaps shadow_maps;
 		AmbientOcclusion ambient_occlusion;
+		ScreenReflections screen_reflections;
 		WaterSurface water_surface;
 		TransparentPass transparent_pass;
 
