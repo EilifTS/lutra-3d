@@ -1,4 +1,5 @@
 #include <lutra-3d/internal/TemporalAntialiasing.h>
+#include <lutra-gfx/GpuTimer.h>
 #include <algorithm>
 #include <utility>
 
@@ -59,6 +60,7 @@ namespace l3d
 
 	u32 TemporalAntialiasing::Blend(lgx::CommandBuffer& cmd_buf, const Inputs& inputs, const Camera& camera)
 	{
+		const lgx::GpuTimer timer(cmd_buf, "Temporal antialiasing");
 		std::swap(history, older_history);
 		constexpr float smallest_exposure = 1e-6f;
 		const gpu::TemporalAntialiasingConstants constants{

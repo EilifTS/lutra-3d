@@ -1,4 +1,5 @@
 #include <lutra-3d/internal/Bloom.h>
+#include <lutra-gfx/GpuTimer.h>
 #include <algorithm>
 #include <bit>
 
@@ -53,6 +54,7 @@ namespace l3d
 
 	u32 Bloom::Render(lgx::CommandBuffer& cmd_buf, u32 light_texture, float exposure)
 	{
+		const lgx::GpuTimer timer(cmd_buf, "Bloom");
 		cmd_buf.Barrier(blurred_light, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ComputeWrite);
 		MakeSmaller(cmd_buf, light_texture, exposure);
 		AddBlurrierMips(cmd_buf);

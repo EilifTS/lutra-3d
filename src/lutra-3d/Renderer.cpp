@@ -1,5 +1,6 @@
 #include <lutra-3d/Renderer.h>
 #include <lutra-3d/internal/FatalError.h>
+#include <lutra-gfx/GpuTimer.h>
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -166,7 +167,6 @@ namespace l3d
 		RenderSunShadows(cmd_buf, scene);
 		RenderLocalShadows(cmd_buf, scene, camera);
 
-		PickVisibleInstances(cmd_buf, scene, scene.draws.Buffers(), GetCameraView());
 		RenderGeometry(cmd_buf, scene);
 		RenderSunAndSky(cmd_buf, scene.lighting.sky);
 		RenderLocalLights(cmd_buf, scene);
@@ -259,6 +259,7 @@ namespace l3d
 			return;
 		}
 
+		const lgx::GpuTimer timer(cmd_buf, "Sun shadows");
 		for (u32 cascade = 0; cascade < gpu::cascade_count; cascade++)
 		{
 			const DrawnView view{ .source = DrawnView::Source::Sun, .buffer = view_buffer.Index(), .index = gpu::first_cascade_view + cascade };
@@ -268,8 +269,15 @@ namespace l3d
 
 	void Renderer::RenderLocalShadows(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera)
 	{
-		const ViewSides view_sides(CreateStillView(camera));
 		const std::span<LocalShadows::Light> lights = scene.local_shadows.Lights();
+		const bool has_shadows = std::ranges::any_of(lights, [](const LocalShadows::Light& light) { return !light.shadow_maps.empty(); });
+		if (!has_shadows)
+		{
+			return;
+		}
+
+		const lgx::GpuTimer timer(cmd_buf, "Shadows of local lights");
+		const ViewSides view_sides(CreateStillView(camera));
 		for (u32 light_index = 0; light_index < lights.size(); light_index++)
 		{
 			LocalShadows::Light& light = lights[light_index];
@@ -394,6 +402,9 @@ namespace l3d
 
 	void Renderer::RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene)
 	{
+		const lgx::GpuTimer timer(cmd_buf, "Geometry");
+		PickVisibleInstances(cmd_buf, scene, scene.draws.Buffers(), GetCameraView());
+
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
 		cmd_buf.Barrier(normal_roughness_occlusion, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
 		cmd_buf.Barrier(motion, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::ColorAttachment);
@@ -439,6 +450,7 @@ namespace l3d
 			.occlusion_texture = ambient_occlusion.Render(cmd_buf, textures, lighting_buffer.Index(), sky, temporal_antialiasing.GetJitter()),
 		};
 
+		const lgx::GpuTimer timer(cmd_buf, "Sun and sky");
 		cmd_buf.Barrier(light, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ColorAttachment);
 		DrawFullscreen(cmd_buf, lighting_pipeline.Get(), constants, light.DefaultView(), Width(), Height());
 	}
@@ -450,6 +462,7 @@ namespace l3d
 			return;
 		}
 
+		const lgx::GpuTimer timer(cmd_buf, "Local lights");
 		const gpu::LocalLightConstants constants{
 			.textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth),
 			.view_buffer = view_buffer.Index(),
@@ -477,6 +490,7 @@ namespace l3d
 			return;
 		}
 
+		const lgx::GpuTimer timer(cmd_buf, "Water");
 		const WaterSurface::Targets targets{ .light = light, .motion = motion, .depth = depth };
 		const WaterSurface::Inputs inputs{
 			.view_buffer = view_buffer.Index(),
@@ -495,6 +509,7 @@ namespace l3d
 			return;
 		}
 
+		const lgx::GpuTimer timer(cmd_buf, "Fog");
 		const gpu::FogConstants constants{
 			.textures = get_indices(base_color_metallic, normal_roughness_occlusion, depth),
 			.lighting_buffer = lighting_buffer.Index(),
@@ -511,6 +526,7 @@ namespace l3d
 			return;
 		}
 
+		const lgx::GpuTimer timer(cmd_buf, "Transparent things and particles");
 		DrawBuffers& draws = scene.transparent_draws.Buffers();
 		PickVisibleInstances(cmd_buf, scene, draws, GetCameraView());
 
@@ -540,6 +556,8 @@ namespace l3d
 			.exposure = camera.exposure,
 			.is_target_srgb = is_target_srgb ? 1u : 0u,
 		};
+
+		const lgx::GpuTimer timer(cmd_buf, "Tonemapping");
 		DrawFullscreen(cmd_buf, tonemapping_pipeline.Get(), constants, target, Width(), Height());
 	}
 }

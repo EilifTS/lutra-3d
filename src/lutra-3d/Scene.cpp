@@ -1,6 +1,7 @@
 #include <lutra-3d/Scene.h>
 #include <lutra-3d/internal/FatalError.h>
 #include <lutra-3d/internal/GpuConversions.h>
+#include <lutra-gfx/GpuTimer.h>
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -378,6 +379,7 @@ namespace l3d
 	{
 		retired.DestroyAll(ctx);
 
+		const lgx::GpuTimer timer(cmd_buf, "Scene changes");
 		UploadTextures(ctx, cmd_buf);
 		UploadEnvironments(ctx, cmd_buf);
 		mesh_buffers.Upload(ctx, cmd_buf, retired);

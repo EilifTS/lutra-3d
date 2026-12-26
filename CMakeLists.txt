@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     lutra-gfx
     GIT_REPOSITORY https://github.com/EilifTS/lutra-gfx.git
-    GIT_TAG 6ffe6285589d62ba0c5eaed0f5370120e0b9a340
+    GIT_TAG f31374c168260c96d858ed7d36b62b857dbd83b3
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(lutra-gfx)

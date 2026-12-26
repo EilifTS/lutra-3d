@@ -238,6 +238,24 @@ other things. Setting `scene.water` to `std::nullopt` removes it, which saves ti
 
 `samples/sample1.cpp` is a complete program.
 
+### How long it takes on the GPU
+The scene and the renderer time each part of their work with the `GpuTimer` of LutraGFX. Parts with nothing to do, such as water
+in a scene without any, are not in the list:
+
+```cpp
+for (const lgx::GpuTime& time : frame_manager.GetCurrentCommandBuffer().GpuTimes())
+{
+    std::cout << time.name << ": " << time.milliseconds << " ms" << std::endl;
+}
+```
+
+These are the times of some frames ago, since the GPU has not drawn this one yet. The sample `gpu-times` draws a scene with a bit
+of everything and prints the time of each part. It needs no window, so it also runs on a server:
+
+```
+build/samples/gpu-times 2560 1440
+```
+
 ## Loading glTF files
 The library `lutra-3d-gltf` loads `.gltf` and `.glb` files into a scene. Projects that use Lutra3D have to turn it on:
 

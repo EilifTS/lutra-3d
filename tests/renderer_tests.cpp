@@ -3,6 +3,8 @@
 #include "VectorComparison.h"
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -300,4 +302,58 @@ TEST(Renderer, Resize_RendersWithTheOtherSize)
 	const auto first_pixel_of_middle_row = pixels.begin() + target.Width() * (target.Height() / 2);
 	const auto lit_pixel_count = target.Width() - std::count(first_pixel_of_middle_row, first_pixel_of_middle_row + target.Width(), black);
 	EXPECT_NEAR(static_cast<double>(lit_pixel_count), target.Height() / 2.0, 1.0);
+}
+
+static std::vector<std::string> get_timed_parts(SceneTest& test)
+{
+	lgx::RenderTarget target(test.ctx, RenderedImage::size, RenderedImage::size);
+	lgx::CommandBuffer cmd_buf(test.ctx);
+	test.scene.UploadChanges(test.ctx, cmd_buf);
+	test.renderer.Render(cmd_buf, test.scene, test.camera, target.DefaultView());
+	lgx::SubmitAndWait(test.ctx, cmd_buf);
+
+	std::vector<std::string> names{};
+	for (const lgx::GpuTime& time : cmd_buf.GpuTimes())
+	{
+		names.push_back(time.name);
+	}
+	return names;
+}
+
+TEST(Renderer, SceneWithEverything_TimesEachPartOfTheWork)
+{
+	SceneTest test{};
+	test.renderer.SetAntialiasing(test.ctx, l3d::Antialiasing::Temporal);
+	test.camera.bloom = 0.1f;
+	test.scene.water = l3d::Water{ .height = -1.0f };
+	test.scene.fog = l3d::Fog{};
+	test.scene.AddLight(l3d::SpotLight{ .casts_shadows = true });
+	test.scene.SetParticles(std::vector<l3d::Particle>{ { .position = { 0.0f, 0.0f, -2.0f } } });
+
+	const std::vector<std::string> expected = {
+		"Scene changes",
+		"Sun shadows",
+		"Shadows of local lights",
+		"Geometry",
+		"Ambient occlusion",
+		"Sun and sky",
+		"Local lights",
+		"Water",
+		"Fog",
+		"Transparent things and particles",
+		"Temporal antialiasing",
+		"Bloom",
+		"Tonemapping",
+	};
+	EXPECT_EQ(get_timed_parts(test), expected);
+}
+
+TEST(Renderer, PartsWithNothingToDo_AreNotTimed)
+{
+	SceneTest test{};
+	test.camera.bloom = 0.0f;
+	test.scene.lighting = { .sun = { .illuminance = {} }, .sky = l3d::Sky::Uniform({}) };
+	test.scene.AddLight(l3d::PointLight{});
+
+	EXPECT_EQ(get_timed_parts(test), (std::vector<std::string>{ "Scene changes", "Geometry", "Sun and sky", "Local lights", "Tonemapping" }));
 }

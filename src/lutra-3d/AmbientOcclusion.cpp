@@ -1,4 +1,5 @@
 #include <lutra-3d/internal/AmbientOcclusion.h>
+#include <lutra-gfx/GpuTimer.h>
 
 #include "FullscreenTriangle.h"
 #include "shaders/AmbientOcclusion.ps.h"
@@ -64,6 +65,7 @@ namespace l3d
 			return gpu::no_texture;
 		}
 
+		const lgx::GpuTimer timer(cmd_buf, "Ambient occlusion");
 		const gpu::AmbientOcclusionConstants constants{
 			.textures = textures,
 			.lighting_buffer = lighting_buffer,
