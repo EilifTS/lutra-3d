@@ -299,6 +299,12 @@ namespace l3d::gpu
 		uint bloom_texture;
 		float bloom;
 		float exposure;
+
+		/* Of the color grading */
+		float3 tint;
+		float contrast;
+		float saturation;
+
 		uint is_target_srgb;
 	};
 

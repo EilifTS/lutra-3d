@@ -72,6 +72,12 @@ each `UploadChanges`. Without it, one renderer can draw several of them.
 Bright things glow with `camera.bloom`, for which 0.05 is a good start. It spreads a part of all the light, so only what is
 much brighter than white glows visibly. Give materials an `emissive` of 5 or more for that.
 
+`camera.color_grading` changes the colors of the whole image, for example to those of a warm evening:
+
+```cpp
+camera.color_grading = { .tint = { 1.1f, 1.0f, 0.85f }, .contrast = 1.1f, .saturation = 1.1f };
+```
+
 The GPU skips the instances that are outside of what the camera sees, so a scene can be much larger than that.
 
 Materials can have textures, which are added to the scene first:

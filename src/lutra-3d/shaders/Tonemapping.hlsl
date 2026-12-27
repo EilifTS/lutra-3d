@@ -50,8 +50,26 @@ float3 LoadLight(FullscreenVertex input)
     return lerp(light, spread_light, constants.bloom);
 }
 
+// This is done before the highlights are compressed, so that bright colors still have their differences and go smoothly
+// towards white
+float3 GradeColor(float3 color)
+{
+    color *= constants.tint;
+
+    // A power keeps middle grey where it is, and nothing gets darker than black
+    const float middle_grey = 0.18;
+    const bool has_contrast = constants.contrast != 1.0;
+    if (has_contrast)
+    {
+        color = MakeFinite(middle_grey * pow(color / middle_grey, constants.contrast));
+    }
+
+    const float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
+    return max(color + (1.0 - constants.saturation) * (luminance - color), 0.0);
+}
+
 float4 PS(FullscreenVertex input) : SV_Target0
 {
-    const float3 color = CompressHighlights(LoadLight(input) * constants.exposure);
+    const float3 color = CompressHighlights(GradeColor(LoadLight(input) * constants.exposure));
     return float4(constants.is_target_srgb != 0 ? color : EncodeSrgb(color), 1.0);
 }

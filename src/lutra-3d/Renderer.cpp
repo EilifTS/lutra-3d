@@ -581,6 +581,9 @@ namespace l3d
 			.bloom_texture = camera.bloom > 0.0f ? bloom.Render(cmd_buf, light_texture, camera.exposure) : gpu::no_texture,
 			.bloom = camera.bloom,
 			.exposure = camera.exposure,
+			.tint = camera.color_grading.tint,
+			.contrast = camera.color_grading.contrast,
+			.saturation = camera.color_grading.saturation,
 			.is_target_srgb = is_target_srgb ? 1u : 0u,
 		};
 
