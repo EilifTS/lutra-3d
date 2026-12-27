@@ -87,6 +87,16 @@ if (image.Load("bricks.jpg"))
 
 The content is `Values` for textures that are not colors, such as normals and roughness.
 
+Low-poly models look best when every triangle is flat, which `flat_shading` does. It works out the normals from the triangles,
+so they can share vertices, which takes about a third of the memory:
+
+```cpp
+const l3d::MaterialHandle material = scene.AddMaterial({ .base_color_texture = palette, .roughness = 0.9f, .flat_shading = true });
+```
+
+A palette is a small image with a square for each color. Give all three corners of a triangle the texture coordinates of the
+middle of a square, and a whole model can be drawn with one mesh and one material.
+
 Meshes can bend with joints, for characters and other things that move by themselves. Each vertex follows up to four joints,
 with weights that add up to 1:
 
@@ -289,6 +299,9 @@ if (!result.model)
 }
 l3d::AddInstances(scene, *result.model, l3d::Transform{ .position = position }.ToMatrix());
 ```
+
+To show every triangle flat, whatever normals the file has, use `l3d::LoadGltf(scene, "helmet.gltf", { .flat_shading = true })`.
+Low-poly models should be loaded like this too. Their files have most vertices several times, which this merges.
 
 The model has the pose that it has in the file. To move it, the file's `nodes`, `skins` and `animations` are in the model too.
 Playing the animations is up to the program, which has to work out the transform from every node to the model, and then

@@ -84,11 +84,11 @@ namespace
 		ASSERT_TRUE(CreateTwoColorImage().Save(folder.PathOf(name).c_str()));
 	}
 
-	RenderedImage RenderGltf(const std::string& path)
+	RenderedImage RenderGltf(const std::string& path, const l3d::GltfOptions& options = {})
 	{
 		SceneTest test{};
 		test.scene.lighting = sun_and_sky;
-		const l3d::GltfResult result = l3d::LoadGltf(test.scene, path);
+		const l3d::GltfResult result = l3d::LoadGltf(test.scene, path, options);
 		EXPECT_TRUE(result.model.has_value()) << result.error;
 		EXPECT_TRUE(result.warnings.empty()) << result.warnings.front();
 		if (result.model)
@@ -196,6 +196,43 @@ TEST(Gltf, LoadGltf_WithoutNormalsOrMaterial_MakesTheSurfaceFlatAndUsesTheDefaul
 	const RenderedImage image = RenderGltf(SquareFile{ .attributes = R"("POSITION": 0)", .primitive_material = "" }.WriteTo(folder));
 
 	EXPECT_EQ(image.pixels, RenderSquare({ .metallic = 1.0f, .roughness = 1.0f }).pixels);
+}
+
+TEST(Gltf, LoadGltf_WithFlatShading_IgnoresTheNormals)
+{
+	const TestFolder folder{};
+	/* The positions as normals point away from the middle, like those of something round */
+	const std::string path = SquareFile{ .attributes = R"("POSITION": 0, "NORMAL": 0)" }.WriteTo(folder);
+
+	const RenderedImage flat = RenderGltf(path, { .flat_shading = true });
+
+	const RenderedImage expected = RenderSquare({ .metallic = 1.0f, .roughness = 1.0f });
+	EXPECT_EQ(flat.pixels, expected.pixels);
+	EXPECT_NE(RenderGltf(path).pixels, expected.pixels);
+}
+
+TEST(Gltf, LoadGltf_WithAMaterialForPartsWithAndWithoutNormals_KeepsTheNormalsOfTheFirst)
+{
+	const TestFolder folder{};
+	const auto load = [&folder](const std::string& nodes)
+	{
+		const std::string more = R"(, "meshes": [
+			{ "primitives": [{ "attributes": { "POSITION": 0, "NORMAL": 0 }, "indices": 3, "material": 0 }] },
+			{ "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 3, "material": 0 }] }])";
+		std::string json = SquareFile{ .nodes = nodes, .more = more }.ToJson();
+		const size_t first_meshes = json.find("\"meshes\"");
+		json.erase(first_meshes, json.find("\"materials\"") - first_meshes);
+		folder.Write("square.bin", CreateSquareBuffer());
+		return folder.Write("two.gltf", json);
+	};
+
+	const RenderedImage both = RenderGltf(load(R"({ "children": [1, 2] }, { "mesh": 0, "translation": [-1, 0, 0], "scale": [0.8, 1, 1] }, { "mesh": 1, "translation": [1, 0, 0], "scale": [0.8, 1, 1] })"));
+	const RenderedImage only_with_normals = RenderGltf(load(R"({ "children": [1] }, { "mesh": 0, "translation": [-1, 0, 0], "scale": [0.8, 1, 1] })"));
+	const RenderedImage only_without = RenderGltf(load(R"({ "children": [1] }, { "mesh": 1, "translation": [1, 0, 0], "scale": [0.8, 1, 1] })"));
+
+	EXPECT_EQ(both.At(-0.5f, -0.2f), only_with_normals.At(-0.5f, -0.2f));
+	EXPECT_EQ(both.At(0.5f, -0.2f), only_without.At(0.5f, -0.2f));
+	EXPECT_NE(both.At(-0.5f, -0.2f), both.At(0.5f, -0.2f));
 }
 
 TEST(Gltf, LoadGltf_ReadsTheRestOfTheMaterial)

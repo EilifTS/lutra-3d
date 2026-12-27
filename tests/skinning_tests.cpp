@@ -207,6 +207,25 @@ TEST(Skinning, NormalsOfAStretchedJoint_StayPerpendicular)
 	ExpectNear(image.Middle(), rigid.Render().Middle(), 1);
 }
 
+TEST(Skinning, FlatShading_FollowsThePose)
+{
+	/* Moving the right end towards the camera turns the triangle, although neither of the joints turns */
+	const float diagonal = std::sqrt(0.5f);
+	const std::array<l3d::Vertex, 3> turned_vertices = { { { { -1.0f, -0.5f, 0.0f }, { -diagonal, 0.0f, diagonal } }, { { 1.0f, -0.5f, 2.0f }, { -diagonal, 0.0f, diagonal } }, { { 1.0f, 0.5f, 2.0f }, { -diagonal, 0.0f, diagonal } } } };
+	const std::array<u32, 3> indices = { 0, 1, 2 };
+	SkinningTest rigid{};
+	rigid.AddInstance(rigid.scene.AddMesh(turned_vertices, indices), { 0.0f, 0.0f, -4.0f });
+	SkinningTest skinned{};
+	skinned.scene.SetMaterial(skinned.material, { .base_color = white, .roughness = 1.0f, .flat_shading = true });
+	const l3d::InstanceHandle triangle = skinned.AddInstance(AddTriangleWithSwappedJoints(skinned.scene), { 0.0f, 0.0f, -4.0f });
+
+	skinned.SetPose(triangle, { Move({ 0.0f, 0.0f, 2.0f }), identity });
+	const RenderedImage image = skinned.Render();
+
+	EXPECT_TRUE(IsLit(image.At(0.1f, 0.0f)));
+	ExpectSameImage(image, rigid.Render(), 1);
+}
+
 TEST(Skinning, JointsThatTurnAVertexInOppositeDirections_LeaveTheRestAsItIs)
 {
 	/* The middle of the strip gets flat, and has no normal to turn */

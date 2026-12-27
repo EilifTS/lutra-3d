@@ -72,7 +72,9 @@ namespace l3d::gpu
 		/* Only used with transparency */
 		float opacity;
 		uint is_glass;
-		uint2 unused;
+
+		uint is_flat;
+		uint unused;
 	};
 
 	/* From the axes of a mesh to those of the scene */

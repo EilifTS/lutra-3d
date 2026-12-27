@@ -1,4 +1,5 @@
 #include <lutra-3d-gltf/Gltf.h>
+#include <lutra-3d-gltf/internal/Triangles.h>
 #include "Accessors.h"
 #include "NodeReader.h"
 #include <lutra-3d/JointWeights.h>
@@ -26,15 +27,6 @@ namespace l3d
 {
 	namespace
 	{
-		struct Triangles
-		{
-			std::vector<Vertex> vertices{};
-			std::vector<u32> indices{};
-
-			/* One for each vertex if something moves them */
-			std::vector<JointWeights> joint_weights{};
-		};
-
 		/* A mesh of a glTF file consists of primitives, which have one material each */
 		struct PlacedPrimitive
 		{
@@ -50,7 +42,7 @@ namespace l3d
 		class GltfReader
 		{
 		public:
-			explicit GltfReader(const std::string& path) : path(path) {}
+			GltfReader(const std::string& path, const GltfOptions& options) : path(path), options(options) {}
 
 			/* Returns false if there is an error */
 			bool Read();
@@ -64,6 +56,7 @@ namespace l3d
 			bool Parse();
 
 			void PlacePrimitives(const cgltf_node& node);
+			bool IsFlat(const cgltf_primitive& primitive) const;
 			bool ReadTriangles(const cgltf_primitive& primitive);
 			bool ReadJointWeights(const cgltf_primitive& primitive, std::vector<JointWeights>& joint_weights);
 
@@ -80,6 +73,7 @@ namespace l3d
 			void Warn(const std::string& message);
 
 			std::string path{};
+			GltfOptions options{};
 			std::unique_ptr<cgltf_data, decltype(&cgltf_free)> file{ nullptr, cgltf_free };
 
 			std::vector<PlacedPrimitive> placed_primitives{};
@@ -94,9 +88,9 @@ namespace l3d
 		};
 	}
 
-	GltfResult LoadGltf(Scene& scene, const std::string& path)
+	GltfResult LoadGltf(Scene& scene, const std::string& path, const GltfOptions& options)
 	{
-		GltfReader reader(path);
+		GltfReader reader(path, options);
 		if (!reader.Read())
 		{
 			return { .error = reader.error };
@@ -356,35 +350,6 @@ namespace l3d
 		return nullptr;
 	}
 
-	/* Every triangle gets vertices of its own, since it has another normal than the ones next to it */
-	static Triangles create_flat_triangles(const Triangles& triangles)
-	{
-		Triangles flat{};
-		for (size_t i = 0; i < triangles.indices.size(); i += 3)
-		{
-			std::array<Vertex, 3> corners{};
-			for (size_t corner = 0; corner < 3; corner++)
-			{
-				corners[corner] = triangles.vertices[triangles.indices[i + corner]];
-			}
-			const lma::vec3 normal = lma::vec3::Cross(corners[1].position - corners[0].position, corners[2].position - corners[0].position);
-			for (Vertex& vertex : corners)
-			{
-				vertex.normal = normal;
-				flat.indices.push_back(static_cast<u32>(flat.vertices.size()));
-				flat.vertices.push_back(vertex);
-			}
-			if (!triangles.joint_weights.empty())
-			{
-				for (size_t corner = 0; corner < 3; corner++)
-				{
-					flat.joint_weights.push_back(triangles.joint_weights[triangles.indices[i + corner]]);
-				}
-			}
-		}
-		return flat;
-	}
-
 	struct Influence
 	{
 		u32 joint{};
@@ -461,6 +426,12 @@ namespace l3d
 		return true;
 	}
 
+	/* glTF says that triangles without normals are flat */
+	bool GltfReader::IsFlat(const cgltf_primitive& primitive) const
+	{
+		return options.flat_shading || find_attribute(primitive, cgltf_attribute_type_normal) == nullptr;
+	}
+
 	bool GltfReader::ReadTriangles(const cgltf_primitive& primitive)
 	{
 		const cgltf_accessor* const position_accessor = find_attribute(primitive, cgltf_attribute_type_position);
@@ -518,13 +489,13 @@ namespace l3d
 			return Fail("There is a mesh whose indices do not make up triangles");
 		}
 
-		if (normals.empty())
+		if (IsFlat(primitive))
 		{
-			triangles = create_flat_triangles(triangles);
+			triangles = MergeVertices(triangles);
 		}
 		for (Vertex& vertex : triangles.vertices)
 		{
-			/* Triangles without an area have no normal, but can not be seen either */
+			/* Every vertex has to have a normal, also those that do not use it */
 			const bool has_normal = lma::vec3::Dot(vertex.normal, vertex.normal) > 0.0f;
 			vertex.normal = has_normal ? vertex.normal.GetNormalized() : lma::vec3{ 0.0f, 1.0f, 0.0f };
 		}
@@ -667,19 +638,22 @@ namespace l3d
 		constexpr float infinity = std::numeric_limits<float>::infinity();
 		lma::vec3 lower_corner{ infinity, infinity, infinity };
 		lma::vec3 upper_corner = -lower_corner;
-		std::map<const cgltf_material*, MaterialHandle> added_materials{};
+		std::map<std::pair<const cgltf_material*, bool>, MaterialHandle> added_materials{};
 		for (const PlacedPrimitive& placed : placed_primitives)
 		{
-			const cgltf_material* const gltf_material = placed.primitive->material;
-			if (!added_materials.contains(gltf_material))
+			const bool is_flat = IsFlat(*placed.primitive);
+			const auto [added_material, is_first_use] = added_materials.try_emplace({ placed.primitive->material, is_flat });
+			if (is_first_use)
 			{
-				added_materials[gltf_material] = scene.AddMaterial(CreateMaterial(scene, model, gltf_material));
-				model.materials.push_back(added_materials[gltf_material]);
+				Material material = CreateMaterial(scene, model, placed.primitive->material);
+				material.flat_shading = is_flat;
+				added_material->second = scene.AddMaterial(material);
+				model.materials.push_back(added_material->second);
 			}
 
 			ModelPart& part = model.parts.emplace_back();
 			part.mesh = added_meshes[placed.primitive];
-			part.material = added_materials[gltf_material];
+			part.material = added_material->second;
 			part.transform = placed.transform;
 			part.node = node_reader.GetIndex(*placed.node);
 			std::vector<lma::mat4> joint_matrices{};

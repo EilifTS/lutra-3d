@@ -488,6 +488,7 @@ namespace l3d
 					.alpha_cutoff = material.alpha_cutoff,
 					.opacity = material.opacity,
 					.is_glass = material.transparency == Transparency::Glass ? 1u : 0u,
+					.is_flat = material.flat_shading ? 1u : 0u,
 				};
 			});
 	}

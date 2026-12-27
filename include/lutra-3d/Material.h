@@ -26,6 +26,10 @@ namespace l3d
 		TextureHandle normal_texture{};
 		float normal_scale{ 1.0f };
 
+		/* Lights every triangle as if it is flat, for low-poly models. The normals of the vertices then have no effect, so
+		   triangles can share vertices without looking smooth. It also stays right when joints bend the mesh. */
+		bool flat_shading{ false };
+
 		/* How much of the sky reaches the surface, in red. It has no effect at a strength of 0. */
 		TextureHandle occlusion_texture{};
 		float occlusion_strength{ 1.0f };

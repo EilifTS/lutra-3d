@@ -27,6 +27,17 @@ float3 TurnToSurface(float3 direction, float3 normal, float3 position, float2 te
     return normalize((direction.x * right - direction.y * down) * rsqrt(largest_length_squared) + direction.z * normal);
 }
 
+// Of the side of the triangle that is seen. The position changes evenly over a triangle, so two of its changes between pixels
+// are directions along it.
+float3 GetTriangleNormal(float3 relative_position)
+{
+    const float3 normal = normalize(cross(ddx(relative_position), ddy(relative_position)));
+
+    // The order of the changes does not always tell the side. At the edge of a triangle that is seen from along it, the next
+    // pixel can be past the horizon of its plane, which turns the change around.
+    return dot(normal, relative_position) > 0.0 ? -normal : normal;
+}
+
 struct MaterialSurface
 {
     Surface surface;
@@ -46,6 +57,11 @@ MaterialSurface SampleMaterial(Material material, float3 mesh_normal, float3 rel
     const float3 emissive = SampleTexture(material.emissive_texture, texture_coordinates).rgb;
 
     float3 normal = normalize(mesh_normal);
+    if (material.is_flat != 0)
+    {
+        const float3 seen_normal = GetTriangleNormal(relative_position);
+        normal = is_front ? seen_normal : -seen_normal;
+    }
     if (material.normal_texture != no_texture)
     {
         float3 direction = 2.0 * SampleTexture(material.normal_texture, texture_coordinates).rgb - 1.0;

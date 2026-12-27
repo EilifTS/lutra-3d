@@ -183,6 +183,109 @@ TEST(Material, NormalScaleOfZero_LeavesTheNormalOfTheMesh)
 	ExpectNear(textured.Middle(), expected.Middle(), 1);
 }
 
+/* A ball of large triangles, which either share vertices with the normals of a real ball, or have their own */
+static l3d::MeshHandle AddBall(l3d::Scene& scene, bool are_vertices_shared)
+{
+	constexpr u32 column_count = 7;
+	constexpr u32 row_count = 5;
+	std::vector<l3d::Vertex> vertices{};
+	std::vector<u32> indices{};
+	for (u32 row = 0; row <= row_count; row++)
+	{
+		const float down = static_cast<float>(lma::pi) * static_cast<float>(row) / row_count;
+		for (u32 column = 0; column < column_count; column++)
+		{
+			const float around = 2.0f * static_cast<float>(lma::pi) * static_cast<float>(column) / column_count;
+			const lma::vec3 position{ std::sin(down) * std::sin(around), std::cos(down), std::sin(down) * std::cos(around) };
+			vertices.push_back({ .position = position, .normal = position, .texture_coordinates = { 0.3f * around, down } });
+
+			const u32 next_column = (column + 1) % column_count;
+			const std::array<u32, 4> corners = { row * column_count + column, (row + 1) * column_count + column, (row + 1) * column_count + next_column, row * column_count + next_column };
+			if (row > 0 && row < row_count)
+			{
+				indices.insert(indices.end(), { corners[0], corners[1], corners[3] });
+			}
+			if (row < row_count - 1)
+			{
+				indices.insert(indices.end(), { corners[1], corners[2], row == 0 ? corners[0] : corners[3] });
+			}
+		}
+	}
+	if (are_vertices_shared)
+	{
+		return scene.AddMesh(vertices, indices);
+	}
+
+	std::vector<l3d::Vertex> own_vertices{};
+	std::vector<u32> own_indices{};
+	for (size_t i = 0; i < indices.size(); i += 3)
+	{
+		const lma::vec3 first = vertices[indices[i]].position;
+		const lma::vec3 normal = lma::vec3::Cross(vertices[indices[i + 1]].position - first, vertices[indices[i + 2]].position - first).GetNormalized();
+		for (size_t corner = 0; corner < 3; corner++)
+		{
+			own_indices.push_back(static_cast<u32>(own_vertices.size()));
+			own_vertices.push_back(vertices[indices[i + corner]]);
+			own_vertices.back().normal = normal;
+		}
+	}
+	return scene.AddMesh(own_vertices, own_indices);
+}
+
+struct FlatMaterial
+{
+	const char* name{};
+	l3d::Material material{};
+	bool has_normal_texture{};
+};
+
+class FlatShading : public testing::TestWithParam<FlatMaterial>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(, FlatShading, testing::Values(
+	FlatMaterial{ "Opaque", {} },
+	FlatMaterial{ "SeenFromTheInside", { .double_sided = true } },
+	FlatMaterial{ "Transparent", { .transparency = l3d::Transparency::Fade, .opacity = 0.7f, .double_sided = true } },
+	FlatMaterial{ "WithANormalTexture", {}, true }),
+	[](const testing::TestParamInfo<FlatMaterial>& test) { return test.param.name; });
+
+TEST_P(FlatShading, SharedVertices_LookLikeANormalForEachTriangle)
+{
+	SceneTest test{};
+	test.scene.lighting = { .sun = { .direction = { -1.0f, -0.6f, -1.0f }, .illuminance = { 1.5f, 1.5f, 1.5f } }, .sky = { .zenith = { 0.4f, 0.0f, 0.0f }, .horizon = { 0.0f, 0.4f, 0.0f }, .ground = { 0.0f, 0.0f, 0.4f } } };
+	l3d::Material material = GetParam().material;
+	if (GetParam().has_normal_texture)
+	{
+		material.normal_texture = AddPlainTexture(test.scene, ToPixel(lma::vec3(0.4f, 0.2f, 1.0f).GetNormalized()), l3d::TextureContent::Values);
+	}
+	const l3d::MaterialHandle material_handle = test.scene.AddMaterial(material);
+
+	/* The camera is inside of the ball if its back is to be seen */
+	const bool is_inside = GetParam().material.double_sided && GetParam().material.transparency == l3d::Transparency::None;
+	const l3d::Transform transform{ .position = { 0.1f, 0.0f, is_inside ? 0.2f : -2.0f }, .rotation = lma::quat::RotationX(0.4f), .scale = { 1.5f, 0.9f, 1.1f } };
+	const auto render = [&](bool are_vertices_shared)
+	{
+		const l3d::InstanceHandle ball = test.scene.AddInstance({ .mesh = AddBall(test.scene, are_vertices_shared), .material = material_handle, .transform = transform.ToMatrix() });
+		const RenderedImage image = test.Render();
+		test.scene.RemoveInstance(ball);
+		return image;
+	};
+
+	const RenderedImage expected = render(false);
+	const RenderedImage smooth = render(true);
+	material.flat_shading = true;
+	test.scene.SetMaterial(material_handle, material);
+	const RenderedImage flat = render(true);
+
+	for (size_t i = 0; i < flat.pixels.size(); i++)
+	{
+		SCOPED_TRACE(testing::Message() << "column " << i % RenderedImage::size << ", row " << i / RenderedImage::size);
+		ExpectNear(flat.pixels[i], expected.pixels[i], 2);
+	}
+	EXPECT_NE(smooth.pixels, expected.pixels);
+}
+
 TEST(Material, OcclusionTexture_DarkensTheSkylight)
 {
 	SquareTest test{};
