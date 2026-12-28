@@ -74,7 +74,7 @@ namespace l3d::gpu
 		uint is_glass;
 
 		uint is_flat;
-		uint unused;
+		float sway;
 	};
 
 	/* From the axes of a mesh to those of the scene */
@@ -176,6 +176,25 @@ namespace l3d::gpu
 		/* What it is drawn to, for the views of LocalShadows.h */
 		uint shadow_map;
 	};
+
+	struct Wind
+	{
+		/* Along x and z, with a length of 1 */
+		float2 direction;
+
+		/* Relative to the speed that Material::sway is for */
+		float strength;
+
+		/* How often the waves of the gusts have repeated themselves, from 0 to 1 since only the rest matters */
+		float long_wave_turns;
+		float short_wave_turns;
+		float unused;
+	};
+
+	/* In the buffer with the wind. That of the last image is for the motion since then. */
+	static const uint current_wind = 0;
+	static const uint previous_wind = 1;
+	static const uint wind_count = 2;
 
 	/* The shadow maps, from the one that covers the least around the camera to the one that covers the most */
 	static const uint cascade_count = 4;

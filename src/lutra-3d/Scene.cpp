@@ -489,6 +489,7 @@ namespace l3d
 					.opacity = material.opacity,
 					.is_glass = material.transparency == Transparency::Glass ? 1u : 0u,
 					.is_flat = material.flat_shading ? 1u : 0u,
+					.sway = material.sway,
 				};
 			});
 	}

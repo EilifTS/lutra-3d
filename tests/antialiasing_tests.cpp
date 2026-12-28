@@ -34,12 +34,12 @@ namespace
 		}
 
 		/* A wall with stripes that are each four pixels wide */
-		l3d::InstanceHandle AddStripes(const l3d::Transform& transform, bool has_joint = false)
+		l3d::InstanceHandle AddStripes(const l3d::Transform& transform, bool has_joint = false, float sway = 0.0f)
 		{
 			const Pixel bright{ 200, 200, 200, 255 };
 			const Pixel dark{ 20, 20, 20, 255 };
 			const l3d::TextureHandle texture = scene.AddTexture(CreateImage(8, 1, { bright, bright, bright, bright, dark, dark, dark, dark }), l3d::TextureContent::Color);
-			const l3d::MaterialHandle material = scene.AddMaterial({ .base_color = {}, .roughness = 1.0f, .emissive = white, .emissive_texture = texture });
+			const l3d::MaterialHandle material = scene.AddMaterial({ .base_color = {}, .roughness = 1.0f, .emissive = white, .emissive_texture = texture, .sway = sway });
 			const float stripe_pair_count = 2.0f * transform.scale.x() / (8.0f * pixel_size);
 			return scene.AddInstance({ .mesh = AddSquare(scene, { .texture_repeats = stripe_pair_count, .has_joint = has_joint }), .material = material, .transform = transform.ToMatrix() });
 		}
@@ -257,6 +257,25 @@ TEST_P(AntialiasingInMotion, Texture_StaysSharpWithAMovingCamera)
 	for (int i = 0; i < moving_image_count; i++)
 	{
 		test.camera.position += lma::vec3(GetParam() * pixel_size, 0.0f, 0.0f);
+		image = test.Render();
+	}
+
+	EXPECT_LT(GetAverageDifference(image, test.RenderSettled()), largest_blur);
+}
+
+TEST(Antialiasing, Texture_StaysSharpInTheWind)
+{
+	AntialiasingTest test{};
+	const bool has_joint = false;
+	const float about_a_pixel_per_image = 0.06f;
+	test.AddStripes(wall_transform, has_joint, about_a_pixel_per_image);
+	const double start_that_ends_within_a_gust = 2.4;
+	test.scene.wind = { .direction = { 1.0f, 0.0f }, .time = start_that_ends_within_a_gust };
+
+	RenderedImage image{};
+	for (int i = 0; i < moving_image_count; i++)
+	{
+		test.scene.wind.time += 0.05;
 		image = test.Render();
 	}
 

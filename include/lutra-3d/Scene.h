@@ -10,6 +10,7 @@
 #include <lutra-3d/Transform.h>
 #include <lutra-3d/Vertex.h>
 #include <lutra-3d/Water.h>
+#include <lutra-3d/Wind.h>
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-3d/internal/DrawnInstances.h>
 #include <lutra-3d/internal/EnvironmentFilter.h>
@@ -141,6 +142,7 @@ namespace l3d
 
 		/* Used by the next Render, without an upload */
 		Lighting lighting{};
+		Wind wind{};
 		std::optional<Water> water{};
 		std::optional<Fog> fog{};
 

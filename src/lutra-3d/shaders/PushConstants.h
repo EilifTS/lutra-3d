@@ -18,6 +18,8 @@ namespace l3d::gpu
 		uint draw_box_buffer;
 		uint draw_arguments_buffer;
 		uint visible_instance_buffer;
+		uint material_buffer;
+		uint wind_buffer;
 		uint candidate_count;
 	};
 	static const uint culling_group_size = 64;
@@ -62,6 +64,7 @@ namespace l3d::gpu
 		uint instance_buffer;
 		uint previous_transform_buffer;
 		uint visible_instance_buffer;
+		uint wind_buffer;
 	};
 
 	struct TransparentConstants

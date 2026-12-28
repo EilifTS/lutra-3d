@@ -103,6 +103,20 @@ const l3d::MaterialHandle material = scene.AddMaterial({ .base_color_texture = p
 A palette is a small image with a square for each color. Give all three corners of a triangle the texture coordinates of the
 middle of a square, and a whole model can be drawn with one mesh and one material.
 
+Trees and grass sway in the wind of the scene if their material has a `sway`, which is how easily they bend:
+
+```cpp
+const l3d::MaterialHandle leaves = scene.AddMaterial({ .base_color = { 0.04f, 0.26f, 0.13f }, .flat_shading = true, .sway = 0.01f });
+const l3d::MaterialHandle grass = scene.AddMaterial({ .base_color = { 0.3f, 0.5f, 0.05f }, .flat_shading = true, .sway = 0.5f });
+
+scene.wind = { .direction = { 1.0f, 0.3f }, .speed = 5.0f, .time = seconds_since_the_start };
+```
+
+They bend more the higher something is above the origin of its instance, which has to be at the foot. So every tree needs an
+instance of its own, while a patch of grass can be one. The trunk and the leaves of a tree stay together if they have the same
+`sway`. Shadows follow, and gusts move across the scene when the program changes the `time`. The GPU does all of this, so
+nothing has to be done for each tree.
+
 Meshes can bend with joints, for characters and other things that move by themselves. Each vertex follows up to four joints,
 with weights that add up to 1:
 

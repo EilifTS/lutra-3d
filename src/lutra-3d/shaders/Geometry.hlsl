@@ -36,7 +36,8 @@ Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
     const View previous_view = view_buffers[constants.view_buffer][previous_camera_view];
     const Transform previous_transform = transform_buffers[constants.previous_transform_buffer][vertex.instance_index];
     const VertexPosition previous_position = position_buffers[constants.position_buffer][vertex_id + vertex.instance.previous_vertex_offset];
-    const float3 previous_relative_position = GetRelativePosition(previous_position, previous_transform, previous_view);
+    const Wind wind = wind_buffers[constants.wind_buffer][previous_wind];
+    const float3 previous_relative_position = GetSwayingPosition(previous_position, previous_transform, previous_view, wind, vertex.sway);
 
     Varyings output;
     output.position = mul(view.clip_from_relative, float4(vertex.relative_position, 1.0));

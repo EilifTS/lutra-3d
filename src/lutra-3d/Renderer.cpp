@@ -83,6 +83,7 @@ namespace l3d
 		}, pipeline_creation)
 		, is_target_srgb(target_format == lgx::TextureFormat::RGBA8Srgb)
 		, view_buffer(ctx, gpu::view_count * sizeof(gpu::View), lgx::BufferType::StorageBuffer)
+		, wind_buffer(ctx, gpu::wind_count * sizeof(gpu::Wind), lgx::BufferType::StorageBuffer)
 		, lighting_buffer(ctx, sizeof(gpu::LightingParameters), lgx::BufferType::StorageBuffer)
 		, shadow_maps(ctx, pipeline_creation)
 		, ambient_occlusion(ctx, pipeline_creation)
@@ -167,6 +168,7 @@ namespace l3d
 	void Renderer::Render(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera, lgx::TextureView target)
 	{
 		UploadViews(cmd_buf, scene, camera);
+		UploadWind(cmd_buf, scene.wind);
 		RenderSunShadows(cmd_buf, scene);
 		RenderLocalShadows(cmd_buf, scene, camera);
 
@@ -253,6 +255,39 @@ namespace l3d
 		cmd_buf.ScheduleUpload(&lighting, sizeof(lighting), lighting_buffer);
 		cmd_buf.Barrier(view_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
 		cmd_buf.Barrier(lighting_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
+	}
+
+	static float get_turns(double time, double seconds_per_turn)
+	{
+		const double turns = time / seconds_per_turn;
+		return static_cast<float>(turns - std::floor(turns));
+	}
+
+	static gpu::Wind create_gpu_wind(const Wind& wind)
+	{
+		constexpr float speed_of_a_breeze = 5.0f;
+		constexpr double seconds_per_long_wave = 3.1;
+		constexpr double seconds_per_short_wave = 1.3;
+		const bool is_still = wind.direction.x() == 0.0f && wind.direction.y() == 0.0f;
+		return {
+			.direction = is_still ? lma::vec2(0.0f, 0.0f) : wind.direction.GetNormalized(),
+			.strength = is_still ? 0.0f : wind.speed / speed_of_a_breeze,
+			.long_wave_turns = get_turns(wind.time, seconds_per_long_wave),
+			.short_wave_turns = get_turns(wind.time, seconds_per_short_wave),
+		};
+	}
+
+	void Renderer::UploadWind(lgx::CommandBuffer& cmd_buf, const Wind& wind)
+	{
+		const gpu::Wind gpu_wind = create_gpu_wind(wind);
+		std::array<gpu::Wind, gpu::wind_count> winds{};
+		winds[gpu::current_wind] = gpu_wind;
+		winds[gpu::previous_wind] = temporal_antialiasing.HasHistory() ? wind_of_last_image : gpu_wind;
+		wind_of_last_image = gpu_wind;
+
+		cmd_buf.Barrier(wind_buffer, lgx::ResourceUsage::ShaderRead, lgx::ResourceUsage::TransferDst);
+		cmd_buf.ScheduleUpload(winds.data(), sizeof(winds), wind_buffer);
+		cmd_buf.Barrier(wind_buffer, lgx::ResourceUsage::TransferDst, lgx::ResourceUsage::ShaderRead);
 	}
 
 	void Renderer::RenderSunShadows(lgx::CommandBuffer& cmd_buf, Scene& scene)
@@ -355,6 +390,8 @@ namespace l3d
 			.draw_box_buffer = draws.Boxes().Index(),
 			.draw_arguments_buffer = draw_arguments.Index(),
 			.visible_instance_buffer = visible_instances.Index(),
+			.material_buffer = scene.material_buffer.Current().Index(),
+			.wind_buffer = wind_buffer.Index(),
 			.candidate_count = draws.CandidateCount(),
 		};
 		cmd_buf.BindPipeline(culling_pipeline.Get());
@@ -376,6 +413,7 @@ namespace l3d
 			.instance_buffer = scene.instance_transforms.Instances().Index(),
 			.previous_transform_buffer = scene.instance_transforms.PreviousTransforms().Index(),
 			.visible_instance_buffer = draws.VisibleInstances().Index(),
+			.wind_buffer = wind_buffer.Index(),
 		};
 	}
 

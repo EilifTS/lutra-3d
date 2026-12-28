@@ -66,6 +66,7 @@ namespace l3d
 		void CreateHistory(lgx::GraphicsContext& ctx, u32 width, u32 height);
 
 		void UploadViews(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
+		void UploadWind(lgx::CommandBuffer& cmd_buf, const Wind& wind);
 
 		/* What instances are drawn for */
 		struct DrawnView
@@ -85,7 +86,7 @@ namespace l3d
 		/* Without the offset of the antialiasing */
 		gpu::View CreateStillView(const Camera& camera) const;
 		void PickVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, DrawBuffers& draws, const DrawnView& view);
-		static gpu::GeometryConstants GetGeometryConstants(Scene& scene, DrawBuffers& draws, const DrawnView& view);
+		gpu::GeometryConstants GetGeometryConstants(Scene& scene, DrawBuffers& draws, const DrawnView& view);
 		lgx::GraphicsPipeline& GetPipeline(DrawnView::Source source, const SurfaceType& surface_type);
 		void DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, const DrawnView& view);
 
@@ -115,6 +116,8 @@ namespace l3d
 		bool is_target_srgb{};
 
 		lgx::Buffer view_buffer{};
+		lgx::Buffer wind_buffer{};
+		gpu::Wind wind_of_last_image{};
 		lgx::Buffer lighting_buffer{};
 		lgx::Texture sky_weights{};
 		lgx::RenderTarget base_color_metallic{};

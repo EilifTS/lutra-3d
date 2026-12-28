@@ -52,5 +52,11 @@ namespace l3d
 
 		/* Also shows the back of triangles */
 		bool double_sided{ false };
+
+		/* How many meters the strongest gusts of a wind with a speed of 5 move what is one meter above the origin of the
+		   instance. It grows with the square of the height, so 0.01 is right for a tree of four meters and 0.5 for short grass.
+		   The origin has to be at the foot, where nothing moves. Things that are made of several instances stay together if
+		   these have the same sway and their origins are at the same height. */
+		float sway{ 0.0f };
 	};
 }
