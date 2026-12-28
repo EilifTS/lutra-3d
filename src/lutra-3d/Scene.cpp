@@ -27,6 +27,7 @@ namespace l3d
 		, light_buffer(ctx, initial_light_count * sizeof(gpu::LocalLight), lgx::ResourceUsage::ShaderRead)
 		, local_shadows(ctx)
 		, particle_buffers(ctx)
+		, polygon_particle_draws(ctx)
 	{
 	}
 
@@ -181,6 +182,8 @@ namespace l3d
 	{
 		const StoredMesh& stored_mesh = meshes.Get(mesh);
 		require_unused("mesh", stored_mesh.instance_count, "instances");
+		const auto particle_count = std::ranges::count(polygon_particles, mesh, &PolygonParticle::mesh);
+		require_unused("mesh", static_cast<u32>(particle_count), "polygon particles");
 
 		mesh_buffers.Remove(stored_mesh.geometry);
 		if (stored_mesh.is_skinned)
@@ -375,6 +378,18 @@ namespace l3d
 		particles.assign(values.begin(), values.end());
 	}
 
+	void Scene::SetPolygonParticles(std::span<const PolygonParticle> values)
+	{
+		for (const PolygonParticle& particle : values)
+		{
+			Require(particle.size >= 0.0f, "The size of a polygon particle is negative");
+			meshes.Get(particle.mesh);
+		}
+
+		are_polygon_particles_outdated = are_polygon_particles_outdated || !polygon_particles.empty() || !values.empty();
+		polygon_particles.assign(values.begin(), values.end());
+	}
+
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		retired.DestroyAll(ctx);
@@ -389,6 +404,7 @@ namespace l3d
 		UploadDraws(ctx, cmd_buf);
 		UploadLights(ctx, cmd_buf);
 		UploadParticles(ctx, cmd_buf);
+		UploadPolygonParticles(ctx, cmd_buf);
 	}
 
 	void Scene::UploadTextures(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
@@ -539,6 +555,15 @@ namespace l3d
 		}
 		particle_buffers.Upload(ctx, cmd_buf, retired, uploaded_particles);
 		are_particles_outdated = false;
+	}
+
+	void Scene::UploadPolygonParticles(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		if (are_polygon_particles_outdated)
+		{
+			polygon_particle_draws.Upload(ctx, cmd_buf, retired, polygon_particles, meshes);
+		}
+		are_polygon_particles_outdated = false;
 	}
 
 	u32 Scene::CountDrawnInstances(lgx::GraphicsContext& ctx)

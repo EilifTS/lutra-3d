@@ -35,6 +35,10 @@ namespace l3d
 		lgx::GraphicsPipeline& GetSunPipeline(bool is_cutout) { return (is_cutout ? sun_cutout_pipeline : sun_pipeline).Get(); }
 		lgx::GraphicsPipeline& GetLocalLightPipeline(bool is_cutout) { return (is_cutout ? local_light_cutout_pipeline : local_light_pipeline).Get(); }
 
+		/* The polygon particles are drawn with gpu::PolygonParticleConstants */
+		lgx::GraphicsPipeline& GetSunParticlePipeline() { return sun_particle_pipeline.Get(); }
+		lgx::GraphicsPipeline& GetLocalLightParticlePipeline() { return local_light_particle_pipeline.Get(); }
+
 		/* For the shaders that read the shadow maps */
 		lma::uint4 GetIndices() const;
 
@@ -43,6 +47,8 @@ namespace l3d
 		LazyGraphicsPipeline sun_cutout_pipeline{};
 		LazyGraphicsPipeline local_light_pipeline{};
 		LazyGraphicsPipeline local_light_cutout_pipeline{};
+		LazyGraphicsPipeline sun_particle_pipeline{};
+		LazyGraphicsPipeline local_light_particle_pipeline{};
 		std::array<lgx::DepthStencilBuffer, gpu::cascade_count> shadow_maps{};
 	};
 }

@@ -1,6 +1,6 @@
+#include "GBuffer.hlsli"
 #include "MaterialSurface.hlsli"
 #include "Motion.hlsli"
-#include "Octahedral.hlsli"
 #include "PushConstants.h"
 #include "SceneVertex.hlsli"
 
@@ -18,14 +18,6 @@ struct Varyings
     // The x, y and w of the clip positions in this image and the last
     float3 clip_position : TEXCOORD4;
     float3 previous_clip_position : TEXCOORD5;
-};
-
-struct GBuffer
-{
-    float4 base_color_metallic : SV_Target0;
-    float4 normal_roughness_occlusion : SV_Target1;
-    float4 light : SV_Target2;
-    float2 motion : SV_Target3;
 };
 
 Varyings VS(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID)
@@ -62,11 +54,5 @@ GBuffer PS(Varyings input, bool is_front : SV_IsFrontFace)
     }
 #endif
 
-    const Surface surface = sampled.surface;
-    GBuffer output;
-    output.base_color_metallic = float4(surface.base_color, surface.metallic);
-    output.normal_roughness_occlusion = float4(EncodeOctahedral(surface.normal), surface.roughness, surface.occlusion);
-    output.light = float4(sampled.emissive, 0.0);
-    output.motion = GetMotion(input.clip_position, input.previous_clip_position);
-    return output;
+    return CreateGBuffer(sampled.surface, sampled.emissive, GetMotion(input.clip_position, input.previous_clip_position));
 }

@@ -1,5 +1,6 @@
 #include <lutra-3d/internal/ShadowMaps.h>
 
+#include "shaders/PolygonParticlesShadow.vs.h"
 #include "shaders/PushConstants.h"
 #include "shaders/ShadowMap.ps.h"
 #include "shaders/ShadowMap.vs.h"
@@ -10,14 +11,14 @@ namespace l3d
 {
 	/* Both sides of a triangle cast shadows, whatever the material is, so that nothing shines through an open mesh. For the sun
 	   the depth is clamped, to keep what is between it and the area that the shadow map covers. */
-	static lgx::GraphicsPipelineInfo get_pipeline_info(lgx::ShaderCode vs_code, lgx::ShaderCode ps_code, bool is_depth_clamped)
+	static lgx::GraphicsPipelineInfo get_pipeline_info(lgx::ShaderCode vs_code, lgx::ShaderCode ps_code, bool is_depth_clamped, u32 push_constant_size = sizeof(gpu::GeometryConstants))
 	{
 		return {
 			.vs_code = vs_code,
 			.ps_code = ps_code,
 			.ds_info = { .depth_enabled = true, .depth_clamp_enabled = is_depth_clamped },
 			.color_formats = {},
-			.push_constant_size = sizeof(gpu::GeometryConstants),
+			.push_constant_size = push_constant_size,
 		};
 	}
 
@@ -26,6 +27,8 @@ namespace l3d
 		, sun_cutout_pipeline(ctx, get_pipeline_info(ShadowMapCutout_vs, ShadowMapCutout_ps, true), pipeline_creation)
 		, local_light_pipeline(ctx, get_pipeline_info(ShadowMap_vs, ShadowMap_ps, false), pipeline_creation)
 		, local_light_cutout_pipeline(ctx, get_pipeline_info(ShadowMapCutout_vs, ShadowMapCutout_ps, false), pipeline_creation)
+		, sun_particle_pipeline(ctx, get_pipeline_info(PolygonParticlesShadow_vs, ShadowMap_ps, true, sizeof(gpu::PolygonParticleConstants)), pipeline_creation)
+		, local_light_particle_pipeline(ctx, get_pipeline_info(PolygonParticlesShadow_vs, ShadowMap_ps, false, sizeof(gpu::PolygonParticleConstants)), pipeline_creation)
 	{
 		for (lgx::DepthStencilBuffer& shadow_map : shadow_maps)
 		{

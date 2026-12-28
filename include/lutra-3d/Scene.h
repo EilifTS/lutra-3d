@@ -5,6 +5,7 @@
 #include <lutra-3d/Lighting.h>
 #include <lutra-3d/Material.h>
 #include <lutra-3d/Particle.h>
+#include <lutra-3d/PolygonParticle.h>
 #include <lutra-3d/PipelineCreation.h>
 #include <lutra-3d/Texture.h>
 #include <lutra-3d/Transform.h>
@@ -20,6 +21,7 @@
 #include <lutra-3d/internal/LocalShadows.h>
 #include <lutra-3d/internal/MeshBuffers.h>
 #include <lutra-3d/internal/ParticleBuffers.h>
+#include <lutra-3d/internal/PolygonParticleDraws.h>
 #include <lutra-3d/internal/RetiredResources.h>
 #include <lutra-3d/internal/Skinning.h>
 #include <lutra-3d/internal/SlotMap.h>
@@ -128,8 +130,10 @@ namespace l3d
 		void SetLights(std::span<const LightHandle> changed, std::span<const PointLight> values);
 		void SetLights(std::span<const LightHandle> changed, std::span<const SpotLight> values);
 
-		/* Replaces all the particles in the scene, which is meant to be done in every frame. They can be in any order. */
+		/* Each replaces all the particles of its kind in the scene, which is meant to be done in every frame. They can be in
+		   any order. */
 		void SetParticles(std::span<const Particle> values);
+		void SetPolygonParticles(std::span<const PolygonParticle> values);
 
 		/* Records the upload of what changed since the last call. Call it once per frame, before rendering the scene, and
 		   not again before that command buffer has been submitted. */
@@ -177,6 +181,7 @@ namespace l3d
 		void UploadDraws(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadParticles(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadPolygonParticles(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
 		SlotMap<TextureTag, StoredTexture> textures{ "texture" };
 		SlotMap<MeshTag, StoredMesh> meshes{ "mesh" };
@@ -216,5 +221,9 @@ namespace l3d
 
 		/* Only used to upload the particles, and kept to not allocate memory each time */
 		std::vector<gpu::Particle> uploaded_particles{};
+
+		std::vector<PolygonParticle> polygon_particles{};
+		bool are_polygon_particles_outdated{ false };
+		PolygonParticleDraws polygon_particle_draws;
 	};
 }

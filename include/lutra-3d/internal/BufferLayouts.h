@@ -141,6 +141,23 @@ namespace l3d::gpu
 		float softness;
 	};
 
+	struct PolygonParticle
+	{
+		float3 position;
+		float size;
+
+		/* A quaternion of any length, with the real part first */
+		float4 rotation;
+		float3 color;
+		float unused0;
+		float3 emissive;
+		float unused1;
+
+		/* Since the last image */
+		float3 motion;
+		float unused2;
+	};
+
 	struct LocalLight
 	{
 		float3 position;

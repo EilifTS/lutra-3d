@@ -89,6 +89,8 @@ namespace l3d
 		gpu::GeometryConstants GetGeometryConstants(Scene& scene, DrawBuffers& draws, const DrawnView& view);
 		lgx::GraphicsPipeline& GetPipeline(DrawnView::Source source, const SurfaceType& surface_type);
 		void DrawVisibleInstances(lgx::CommandBuffer& cmd_buf, Scene& scene, const DrawnView& view);
+		lgx::GraphicsPipeline& GetPolygonParticlePipeline(DrawnView::Source source);
+		void DrawPolygonParticles(lgx::CommandBuffer& cmd_buf, Scene& scene, const DrawnView& view);
 
 		void RenderSunShadows(lgx::CommandBuffer& cmd_buf, Scene& scene);
 		void RenderLocalShadows(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
@@ -109,6 +111,7 @@ namespace l3d
 
 		/* One for each SurfaceType that is not transparent */
 		std::array<LazyGraphicsPipeline, SurfaceType::count> geometry_pipelines{};
+		LazyGraphicsPipeline polygon_particle_pipeline{};
 		LazyGraphicsPipeline lighting_pipeline{};
 		LazyGraphicsPipeline local_light_pipeline{};
 		LazyGraphicsPipeline fog_pipeline{};

@@ -1,6 +1,7 @@
 #pragma once
 #include <lutra-3d/Lighting.h>
 #include <lutra-3d/Particle.h>
+#include <lutra-3d/PolygonParticle.h>
 #include <lutra-3d/internal/BufferLayouts.h>
 #include <lutra-math/Matrix.h>
 #include <lutra-math/Types.h>
@@ -40,6 +41,18 @@ namespace l3d
 			.columns = look.columns,
 			.rows = look.rows,
 			.softness = look.softness,
+		};
+	}
+
+	inline gpu::PolygonParticle CreateGpuPolygonParticle(const PolygonParticle& particle)
+	{
+		return {
+			.position = particle.position,
+			.size = particle.size,
+			.rotation = particle.rotation.ToVector(),
+			.color = particle.color,
+			.emissive = particle.emissive,
+			.motion = particle.motion,
 		};
 	}
 }

@@ -18,6 +18,8 @@
 #include "shaders/Lighting.vs.h"
 #include "shaders/LocalLights.ps.h"
 #include "shaders/LocalLights.vs.h"
+#include "shaders/PolygonParticles.ps.h"
+#include "shaders/PolygonParticles.vs.h"
 #include "shaders/PushConstants.h"
 #include "shaders/SkyWeights.cs.h"
 #include "shaders/Tonemapping.ps.h"
@@ -47,11 +49,21 @@ namespace l3d
 		return info;
 	}
 
+	static lgx::GraphicsPipelineInfo get_polygon_particle_pipeline_info()
+	{
+		lgx::GraphicsPipelineInfo info = get_geometry_pipeline_info({ .is_double_sided = true });
+		info.vs_code = PolygonParticles_vs;
+		info.ps_code = PolygonParticles_ps;
+		info.push_constant_size = sizeof(gpu::PolygonParticleConstants);
+		return info;
+	}
+
 	Renderer::Renderer(lgx::GraphicsContext& ctx, u32 width, u32 height, lgx::TextureFormat target_format, PipelineCreation pipeline_creation)
 		: culling_pipeline(ctx, {
 			.cs_code = Culling_cs,
 			.push_constant_size = sizeof(gpu::CullingConstants),
 		}, pipeline_creation)
+		, polygon_particle_pipeline(ctx, get_polygon_particle_pipeline_info(), pipeline_creation)
 		, lighting_pipeline(ctx, {
 			.vs_code = Lighting_vs,
 			.ps_code = Lighting_ps,
@@ -349,6 +361,7 @@ namespace l3d
 			.height = shadow_map.Height(),
 		});
 		DrawVisibleInstances(cmd_buf, scene, view);
+		DrawPolygonParticles(cmd_buf, scene, view);
 		cmd_buf.EndRendering();
 		cmd_buf.Barrier(shadow_map, lgx::ResourceUsage::DepthAttachment, lgx::ResourceUsage::ShaderRead);
 	}
@@ -443,6 +456,44 @@ namespace l3d
 		}
 	}
 
+	lgx::GraphicsPipeline& Renderer::GetPolygonParticlePipeline(DrawnView::Source source)
+	{
+		switch (source)
+		{
+		case DrawnView::Source::Sun:
+			return shadow_maps.GetSunParticlePipeline();
+		case DrawnView::Source::LocalLight:
+			return shadow_maps.GetLocalLightParticlePipeline();
+		default:
+			return polygon_particle_pipeline.Get();
+		}
+	}
+
+	void Renderer::DrawPolygonParticles(lgx::CommandBuffer& cmd_buf, Scene& scene, const DrawnView& view)
+	{
+		PolygonParticleDraws& particles = scene.polygon_particle_draws;
+		if (particles.Draws().empty())
+		{
+			return;
+		}
+
+		cmd_buf.BindIndexBuffer(scene.mesh_buffers.Indices(), lgx::IndexFormat::U32);
+		cmd_buf.BindPipeline(GetPolygonParticlePipeline(view.source));
+		for (const PolygonParticleDraws::Draw& draw : particles.Draws())
+		{
+			const gpu::PolygonParticleConstants constants{
+				.view_buffer = view.buffer,
+				.view_index = view.index,
+				.position_buffer = scene.mesh_buffers.Positions().Index(),
+				.particle_buffer = particles.Particles().Index(),
+				.first_vertex = draw.first_vertex,
+				.first_particle = draw.first_particle,
+			};
+			cmd_buf.PushConstants(&constants, sizeof(constants));
+			cmd_buf.DrawIndexed(draw.index_count, draw.particle_count, draw.first_index);
+		}
+	}
+
 	void Renderer::RenderGeometry(lgx::CommandBuffer& cmd_buf, Scene& scene)
 	{
 		const lgx::GpuTimer timer(cmd_buf, "Geometry");
@@ -466,6 +517,7 @@ namespace l3d
 			.height = Height(),
 		});
 		DrawVisibleInstances(cmd_buf, scene, GetCameraView());
+		DrawPolygonParticles(cmd_buf, scene, GetCameraView());
 		cmd_buf.EndRendering();
 
 		cmd_buf.Barrier(base_color_metallic, lgx::ResourceUsage::ColorAttachment, lgx::ResourceUsage::ShaderRead);

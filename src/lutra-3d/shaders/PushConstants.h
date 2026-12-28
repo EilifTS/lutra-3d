@@ -90,6 +90,17 @@ namespace l3d::gpu
 	static const uint particle_corner_count = 4;
 	static const uint particle_index_count = 6;
 
+	/* Of all the polygon particles with one mesh */
+	struct PolygonParticleConstants
+	{
+		uint view_buffer;
+		uint view_index;
+		uint position_buffer;
+		uint particle_buffer;
+		uint first_vertex;
+		uint first_particle;
+	};
+
 	/* What the instances were drawn to */
 	struct GeometryTextures
 	{

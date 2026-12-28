@@ -187,9 +187,9 @@ scene.lighting.reflection_distance = 0.0f;
 
 They can not reflect what is outside of the image, behind something else or facing away from them, and only show the sky
 there. Reflections that go back towards the camera fade out, since the image has little of what is in them. Transparent
-things, particles and water are not reflected either, and transparent things only reflect the sky and the lights. The rougher
-a surface is, the blurrier its reflections are, and from a `roughness` of 0.5 there are none. Their outlines are only blurry
-with temporal antialiasing. The memory for this is about 39 MB on the GPU for an image of 2560 x 1440.
+things, square particles and water are not reflected either, and transparent things only reflect the sky and the lights. The
+rougher a surface is, the blurrier its reflections are, and from a `roughness` of 0.5 there are none. Their outlines are only
+blurry with temporal antialiasing. The memory for this is about 39 MB on the GPU for an image of 2560 x 1440.
 
 Point lights and spot lights are added to the scene, and can be changed or removed with their handle:
 
@@ -257,6 +257,18 @@ add light, while a flame can turn into smoke. They fade out where they get close
 The sun, the sky, the lights and the fog light them, with shadows from other things. They cast none themselves, and are not
 reflected by the water. A fire needs a point light to light what is around it. Particles that cover much of the image, with many
 of them in front of each other, take the longest.
+
+Low-poly scenes can have solid particles instead, which are small meshes such as tetrahedra or leaves:
+
+```cpp
+polygon_particles.push_back({ .mesh = tetrahedron, .position = position, .size = 0.1f, .rotation = rotation, .color = { 0.6f, 0.4f, 0.2f }, .motion = velocity * seconds_per_frame });
+polygon_particles.push_back({ .mesh = tetrahedron, .position = flame_position, .size = 0.15f, .emissive = { 8.0f, 3.0f, 0.4f } });
+scene.SetPolygonParticles(polygon_particles);
+```
+
+They are matte with flat triangles, and otherwise lit, shadowed and reflected like instances, which includes casting shadows.
+Unlike those they can all be other ones in every frame, and each has a color of its own. They can not be seen through, so
+shrink them until they are gone. Temporal antialiasing needs the `motion`, which is how far they moved since the last image.
 
 A scene can have water, such as a sea or lakes that are all at the same height:
 

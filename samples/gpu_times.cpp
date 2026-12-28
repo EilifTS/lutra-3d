@@ -49,6 +49,19 @@ static std::vector<l3d::Particle> create_smoke()
 	return particles;
 }
 
+static std::vector<l3d::PolygonParticle> create_debris(l3d::MeshHandle mesh)
+{
+	constexpr int particle_count = 1000;
+	std::vector<l3d::PolygonParticle> particles{};
+	for (int i = 0; i < particle_count; i++)
+	{
+		const float distance = 10.0f * static_cast<float>(i) / particle_count;
+		const float angle = 2.4f * static_cast<float>(i);
+		particles.push_back({ .mesh = mesh, .position = { distance * std::cos(angle), 2.5f + std::sin(5.0f * angle), distance * std::sin(angle) }, .size = 0.05f, .rotation = lma::quat::RotationX(angle), .color = { 0.5f, 0.3f, 0.2f } });
+	}
+	return particles;
+}
+
 struct MedianTime
 {
 	std::string name{};
@@ -103,6 +116,7 @@ int main(int argument_count, char** arguments)
 	scene.water = l3d::Water{ .height = -0.4f };
 	scene.fog = l3d::Fog{};
 	const std::vector<l3d::Particle> smoke = create_smoke();
+	const std::vector<l3d::PolygonParticle> debris = create_debris(AddCube(scene));
 
 	l3d::Camera camera{ .position = { 0.0f, 5.5f, 18.0f }, .vertical_field_of_view = lma::Angle::FromDegrees(45.0f), .bloom = 0.05f };
 	camera.LookAt({ 0.0f, 1.2f, 0.0f });
@@ -117,6 +131,7 @@ int main(int argument_count, char** arguments)
 		constexpr double seconds_per_image = 1.0 / 60.0;
 		scene.water->time = seconds_per_image * image;
 		scene.SetParticles(smoke);
+		scene.SetPolygonParticles(debris);
 
 		cmd_buf.Reset();
 		scene.UploadChanges(ctx, cmd_buf);
