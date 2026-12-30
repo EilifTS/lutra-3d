@@ -32,6 +32,8 @@ namespace l3d
 
 	/* Loads a .gltf or .glb file with PNG or JPG images. Only use it for files that you trust.
 
+	   A material with a custom property called "sway", which is a number in its "extras", gets that as its Material::sway.
+
 	   Models have the pose that they have in the file. Animations are only read, since playing them is up to the program.
 	   Morph targets and mirrored parts are not supported, which gives warnings. */
 	[[nodiscard]] GltfResult LoadGltf(Scene& scene, const std::string& path, const GltfOptions& options = {});
@@ -42,6 +44,12 @@ namespace l3d
 
 		/* Three for each triangle, counterclockwise when seen from the front */
 		std::vector<u32> indices{};
+
+		/* The names of the materials. One without a name, or that is left out of the file, has an empty one. */
+		std::vector<std::string> materials{};
+
+		/* Which of the materials each triangle has */
+		std::vector<u32> triangle_materials{};
 	};
 
 	struct GltfTrianglesResult

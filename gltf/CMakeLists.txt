@@ -14,6 +14,8 @@ add_library(lutra-3d-gltf STATIC
     include/lutra-3d-gltf/internal/Triangles.h
     src/Accessors.h
     src/CgltfImplementation.cpp
+    src/Extras.cpp
+    src/Extras.h
     src/Gltf.cpp
     src/NodeReader.cpp
     src/NodeReader.h

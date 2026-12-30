@@ -252,6 +252,49 @@ TEST(Gltf, LoadGltf_ReadsTheRestOfTheMaterial)
 	EXPECT_NE(image.Middle(), black);
 }
 
+TEST(Gltf, LoadGltf_WithTheCustomPropertySway_LetsTheMaterialSway)
+{
+	const TestFolder folder{};
+	const lma::mat4 above_its_origin = l3d::Transform{ .position = { 0.0f, 1.0f, 0.0f } }.ToMatrix();
+	const std::string extras = R"({ "note": "\"sway\": 3", "sway of the parts": { "sway": 2 }, "sway" : 0.05, "order": ["sway"] })";
+	const std::string path = SquareFile{ .material = R"({ "extras": )" + extras + " }" }.WriteTo(folder);
+
+	SceneTest test{};
+	test.scene.lighting = sun_and_sky;
+	test.scene.wind = { .speed = 5.0f };
+	const l3d::GltfResult result = l3d::LoadGltf(test.scene, path);
+	ASSERT_TRUE(result.model.has_value()) << result.error;
+	EXPECT_TRUE(result.warnings.empty());
+	l3d::AddInstances(test.scene, *result.model, in_front_of_the_camera.ToMatrix() * above_its_origin);
+	const RenderedImage image = test.Render();
+
+	const auto render_expected = [&](const float sway) {
+		SceneTest expected{};
+		expected.scene.lighting = sun_and_sky;
+		expected.scene.wind = { .speed = 5.0f };
+		const l3d::MaterialHandle material = expected.scene.AddMaterial({ .metallic = 1.0f, .roughness = 1.0f, .sway = sway });
+		expected.scene.AddInstance({ .mesh = AddSquare(expected.scene), .material = material, .transform = in_front_of_the_camera.ToMatrix() * above_its_origin });
+		return expected.Render().pixels;
+	};
+	EXPECT_EQ(image.pixels, render_expected(0.05f));
+	EXPECT_NE(image.pixels, render_expected(0.0f));
+}
+
+TEST(Gltf, LoadGltf_WithASwayThatIsNotOne_WarnsAndDoesNotSway)
+{
+	for (const std::string value : { R"("a lot")", "-1", "null" })
+	{
+		const TestFolder folder{};
+		SceneTest test{};
+
+		const l3d::GltfResult result = l3d::LoadGltf(test.scene, SquareFile{ .material = R"({ "extras": { "sway": )" + value + " } }" }.WriteTo(folder));
+
+		EXPECT_TRUE(result.model.has_value()) << value;
+		ASSERT_EQ(result.warnings.size(), 1u) << value;
+		EXPECT_NE(result.warnings.front().find("sway"), std::string::npos) << value;
+	}
+}
+
 TEST(Gltf, LoadGltf_WithAnAlphaMask_ComparesTheCutoffWithTheTextureTimesTheFactor)
 {
 	const TestFolder folder{};
@@ -325,6 +368,21 @@ TEST(Gltf, ReadGltfTriangles_GivesAllPartsWhereTheyAreInTheFile)
 	ASSERT_TRUE(result.triangles.has_value()) << result.error;
 	EXPECT_EQ(result.triangles->positions, (std::vector<lma::vec3>{ { -2, -3, 0 }, { 2, -3, 0 }, { 2, 3, 0 }, { -2, 3, 0 }, { -2, -3, 4 }, { 2, -3, 4 }, { 2, 3, 4 }, { -2, 3, 4 } }));
 	EXPECT_EQ(result.triangles->indices, (std::vector<u32>{ 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 }));
+}
+
+TEST(Gltf, ReadGltfTriangles_NamesTheMaterialOfEachTriangle)
+{
+	const TestFolder folder{};
+	const SquareFile file{
+		.primitive_material = R"(, "material": 1 }, { "attributes": { "POSITION": 0 }, "indices": 3 }, { "attributes": { "POSITION": 0 }, "indices": 3, "material": 1)",
+		.material = R"({ "name": "Unused" }, { "name": "Grass" })",
+	};
+
+	const l3d::GltfTrianglesResult result = l3d::ReadGltfTriangles(file.WriteTo(folder));
+
+	ASSERT_TRUE(result.triangles.has_value()) << result.error;
+	EXPECT_EQ(result.triangles->materials, (std::vector<std::string>{ "Grass", "" }));
+	EXPECT_EQ(result.triangles->triangle_materials, (std::vector<u32>{ 0, 0, 1, 1, 0, 0 }));
 }
 
 TEST(Gltf, ReadGltfTriangles_WithoutTheImages_DoesNotNeedThem)

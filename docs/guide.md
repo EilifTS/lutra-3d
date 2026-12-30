@@ -353,8 +353,11 @@ for (size_t i = 0; i < instances.size(); i++)
 }
 ```
 
+A material sways in the [wind](#wind) if it has a custom property called `sway` in the file. In Blender this is one of the
+custom properties of the material, which are left out of the file unless *Custom Properties* is on in the exporter.
+
 `l3d::ReadGltfTriangles("cliff.glb")` reads only the triangles, without a scene or a GPU. It is for a physics library, for
-example.
+example. It also tells which material each triangle has, by name.
 
 Morph targets are among what is not supported yet. `result.warnings` tells what a file has that is not shown
 as it should be.

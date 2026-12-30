@@ -1,6 +1,7 @@
 #include <lutra-3d-gltf/Gltf.h>
 #include <lutra-3d-gltf/internal/Triangles.h>
 #include "Accessors.h"
+#include "Extras.h"
 #include "NodeReader.h"
 #include <lutra-3d/JointWeights.h>
 #include <lutra-3d/Material.h>
@@ -69,6 +70,7 @@ namespace l3d
 			bool ReadImage(const cgltf_image& image);
 
 			Material CreateMaterial(Scene& scene, Model& model, const cgltf_material* material);
+			float ReadSway(const cgltf_material& material);
 			TextureHandle AddTextureOnce(Scene& scene, Model& model, const cgltf_texture_view& view, TextureContent content);
 
 			bool Fail(const std::string& message);
@@ -707,14 +709,24 @@ namespace l3d
 	GltfTriangles GltfReader::GetTriangles() const
 	{
 		GltfTriangles all{};
+		std::map<const cgltf_material*, u32> added_materials{};
 		for (const PlacedPrimitive& placed : placed_primitives)
 		{
+			const cgltf_material* const material = placed.primitive->material;
+			const auto [added_material, is_first_use] = added_materials.try_emplace(material, static_cast<u32>(all.materials.size()));
+			if (is_first_use)
+			{
+				const bool has_name = material != nullptr && material->name != nullptr;
+				all.materials.push_back(has_name ? material->name : "");
+			}
+
 			const Triangles& triangles = triangles_by_primitive.at(placed.primitive);
 			const u32 first_vertex = static_cast<u32>(all.positions.size());
 			for (const u32 index : triangles.indices)
 			{
 				all.indices.push_back(first_vertex + index);
 			}
+			all.triangle_materials.insert(all.triangle_materials.end(), triangles.indices.size() / 3, added_material->second);
 
 			const std::vector<lma::mat4> joint_matrices = placed.skin != nullptr ? skins[cgltf_skin_index(file.get(), placed.skin)].joint_matrices : std::vector<lma::mat4>{};
 			for (size_t vertex = 0; vertex < triangles.vertices.size(); vertex++)
@@ -755,6 +767,7 @@ namespace l3d
 			.emissive = lma::vec3{ emissive[0], emissive[1], emissive[2] } * emissive_strength,
 			.emissive_texture = AddTextureOnce(scene, model, gltf_material->emissive_texture, TextureContent::Color),
 			.double_sided = gltf_material->double_sided != 0,
+			.sway = ReadSway(*gltf_material),
 		};
 		if (gltf_material->alpha_mode == cgltf_alpha_mode_mask)
 		{
@@ -767,6 +780,25 @@ namespace l3d
 			material.opacity = base_color[3];
 		}
 		return material;
+	}
+
+	float GltfReader::ReadSway(const cgltf_material& material)
+	{
+		const char* const value = FindProperty(material.extras.data, "sway");
+		if (value == nullptr)
+		{
+			return 0.0f;
+		}
+
+		char* end = nullptr;
+		const float sway = std::strtof(value, &end);
+		const bool is_valid = end != value && std::isfinite(sway) && sway >= 0.0f;
+		if (!is_valid)
+		{
+			Warn("The property sway of a material has to be a number that is not negative, so some things do not sway");
+			return 0.0f;
+		}
+		return sway;
 	}
 
 	TextureHandle GltfReader::AddTextureOnce(Scene& scene, Model& model, const cgltf_texture_view& view, TextureContent content)
