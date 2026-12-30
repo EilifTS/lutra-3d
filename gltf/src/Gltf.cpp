@@ -44,10 +44,12 @@ namespace l3d
 		public:
 			GltfReader(const std::string& path, const GltfOptions& options) : path(path), options(options) {}
 
-			/* Returns false if there is an error */
-			bool Read();
+			/* These return false if there is an error. ReadImages has to be after ReadShapes. */
+			bool ReadShapes();
+			bool ReadImages();
 
 			Model AddTo(Scene& scene);
+			GltfTriangles GetTriangles() const;
 
 			std::string error{};
 			std::vector<std::string> warnings{};
@@ -91,13 +93,23 @@ namespace l3d
 	GltfResult LoadGltf(Scene& scene, const std::string& path, const GltfOptions& options)
 	{
 		GltfReader reader(path, options);
-		if (!reader.Read())
+		if (!reader.ReadShapes() || !reader.ReadImages())
 		{
 			return { .error = reader.error };
 		}
 
 		Model model = reader.AddTo(scene);
 		return { .model = std::move(model), .warnings = reader.warnings };
+	}
+
+	GltfTrianglesResult ReadGltfTriangles(const std::string& path)
+	{
+		GltfReader reader(path, {});
+		if (!reader.ReadShapes())
+		{
+			return { .error = reader.error };
+		}
+		return { .triangles = reader.GetTriangles() };
 	}
 
 	std::vector<InstanceHandle> AddInstances(Scene& scene, const Model& model, const lma::mat4& transform)
@@ -144,7 +156,7 @@ namespace l3d
 		}
 	}
 
-	bool GltfReader::Read()
+	bool GltfReader::ReadShapes()
 	{
 		if (!Parse())
 		{
@@ -180,7 +192,16 @@ namespace l3d
 			{
 				return false;
 			}
-			if (primitive.material != nullptr && !ReadImagesOf(*primitive.material))
+		}
+		return true;
+	}
+
+	bool GltfReader::ReadImages()
+	{
+		for (const PlacedPrimitive& placed : placed_primitives)
+		{
+			const cgltf_material* const material = placed.primitive->material;
+			if (material != nullptr && !ReadImagesOf(*material))
 			{
 				return false;
 			}
@@ -681,6 +702,27 @@ namespace l3d
 			model.upper_corner = upper_corner;
 		}
 		return model;
+	}
+
+	GltfTriangles GltfReader::GetTriangles() const
+	{
+		GltfTriangles all{};
+		for (const PlacedPrimitive& placed : placed_primitives)
+		{
+			const Triangles& triangles = triangles_by_primitive.at(placed.primitive);
+			const u32 first_vertex = static_cast<u32>(all.positions.size());
+			for (const u32 index : triangles.indices)
+			{
+				all.indices.push_back(first_vertex + index);
+			}
+
+			const std::vector<lma::mat4> joint_matrices = placed.skin != nullptr ? skins[cgltf_skin_index(file.get(), placed.skin)].joint_matrices : std::vector<lma::mat4>{};
+			for (size_t vertex = 0; vertex < triangles.vertices.size(); vertex++)
+			{
+				all.positions.push_back(get_position(triangles, vertex, placed.transform, joint_matrices));
+			}
+		}
+		return all;
 	}
 
 	Material GltfReader::CreateMaterial(Scene& scene, Model& model, const cgltf_material* gltf_material)

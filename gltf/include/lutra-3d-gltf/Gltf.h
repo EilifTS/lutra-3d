@@ -3,6 +3,8 @@
 #include <lutra-3d/Handle.h>
 #include <lutra-3d/Scene.h>
 #include <lutra-math/Matrix.h>
+#include <lutra-math/Types.h>
+#include <lutra-math/Vector.h>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,6 +35,27 @@ namespace l3d
 	   Models have the pose that they have in the file. Animations are only read, since playing them is up to the program.
 	   Morph targets and mirrored parts are not supported, which gives warnings. */
 	[[nodiscard]] GltfResult LoadGltf(Scene& scene, const std::string& path, const GltfOptions& options = {});
+
+	struct GltfTriangles
+	{
+		std::vector<lma::vec3> positions{};
+
+		/* Three for each triangle, counterclockwise when seen from the front */
+		std::vector<u32> indices{};
+	};
+
+	struct GltfTrianglesResult
+	{
+		/* Empty if the file could not be loaded */
+		std::optional<GltfTriangles> triangles{};
+
+		/* Why there are no triangles */
+		std::string error{};
+	};
+
+	/* Reads only the triangles of a .gltf or .glb file, for things like collisions. It does not use the GPU, or need the images.
+	   All the parts are together, where they are in the file. Only use it for files that you trust. */
+	[[nodiscard]] GltfTrianglesResult ReadGltfTriangles(const std::string& path);
 
 	/* Adds all the parts of the model as they are in the file, each with this transform on top of its own. The instances are
 	   in the order of the parts. */

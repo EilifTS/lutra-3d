@@ -353,6 +353,9 @@ for (size_t i = 0; i < instances.size(); i++)
 }
 ```
 
+`l3d::ReadGltfTriangles("cliff.glb")` reads only the triangles, without a scene or a GPU. It is for a physics library, for
+example.
+
 Morph targets are among what is not supported yet. `result.warnings` tells what a file has that is not shown
 as it should be.
 

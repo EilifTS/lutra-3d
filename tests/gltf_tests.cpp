@@ -315,6 +315,38 @@ TEST(Gltf, LoadGltf_GivesTheCornersOfTheModel)
 	EXPECT_EQ(result.model->upper_corner, lma::vec3(7.0f, 9.0f, 7.0f));
 }
 
+TEST(Gltf, ReadGltfTriangles_GivesAllPartsWhereTheyAreInTheFile)
+{
+	const TestFolder folder{};
+	const SquareFile file{ .nodes = R"({ "mesh": 0, "scale": [2, 3, 4], "children": [1] }, { "mesh": 0, "translation": [0, 0, 1] })" };
+
+	const l3d::GltfTrianglesResult result = l3d::ReadGltfTriangles(file.WriteTo(folder));
+
+	ASSERT_TRUE(result.triangles.has_value()) << result.error;
+	EXPECT_EQ(result.triangles->positions, (std::vector<lma::vec3>{ { -2, -3, 0 }, { 2, -3, 0 }, { 2, 3, 0 }, { -2, 3, 0 }, { -2, -3, 4 }, { 2, -3, 4 }, { 2, 3, 4 }, { -2, 3, 4 } }));
+	EXPECT_EQ(result.triangles->indices, (std::vector<u32>{ 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 }));
+}
+
+TEST(Gltf, ReadGltfTriangles_WithoutTheImages_DoesNotNeedThem)
+{
+	const TestFolder folder{};
+
+	const l3d::GltfTrianglesResult result = l3d::ReadGltfTriangles(SquareFile{ .material = textured_material }.WriteTo(folder));
+
+	EXPECT_TRUE(result.triangles.has_value()) << result.error;
+}
+
+TEST(Gltf, ReadGltfTriangles_OfABrokenFile_SaysWhatIsWrong)
+{
+	const TestFolder folder{};
+	const std::string path = SquareFile{ .index_count = 5 }.WriteTo(folder);
+
+	const l3d::GltfTrianglesResult result = l3d::ReadGltfTriangles(path);
+
+	EXPECT_FALSE(result.triangles.has_value());
+	EXPECT_EQ(result.error, "Could not load " + path + ": There is a mesh whose indices do not make up triangles");
+}
+
 TEST(Gltf, RemoveModel_RemovesEverythingThatWasAdded)
 {
 	const TestFolder folder{};

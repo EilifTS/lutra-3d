@@ -215,6 +215,24 @@ TEST(GltfSkin, AddInstances_HasThePoseOfTheFile)
 	EXPECT_NE(image.pixels, RenderStrip({ identity, identity }).pixels);
 }
 
+TEST(GltfSkin, ReadGltfTriangles_HasThePoseOfTheFile)
+{
+	StripFile file{};
+	file.AddSkin();
+	const TestFolder folder{};
+	const std::string path = file.WriteTo(folder);
+	SceneWithoutRenderer test{};
+	const l3d::GltfResult model = l3d::LoadGltf(test.scene, path);
+	ASSERT_TRUE(model.model.has_value()) << model.error;
+
+	const l3d::GltfTrianglesResult result = l3d::ReadGltfTriangles(path);
+
+	ASSERT_TRUE(result.triangles.has_value()) << result.error;
+	const float highest = std::ranges::max(result.triangles->positions, {}, [](const lma::vec3& position) { return position.y(); }).y();
+	EXPECT_EQ(highest, model.model->upper_corner.y());
+	EXPECT_GT(highest, 1.0f);
+}
+
 TEST(GltfSkin, LoadGltf_TakesTheVerticesToTheirJointsFirst)
 {
 	StripFile file{};
