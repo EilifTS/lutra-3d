@@ -236,6 +236,31 @@ TEST(Water, SomethingBetweenTheSurfaceAndTheGround_IsSeenOnce)
 	EXPECT_EQ(edge_count, 2);
 }
 
+/* The shore on the side of the camera, where the ground falls away behind an edge that is a little below the surface */
+TEST(Water, BankThatFallsAwayFromTheCamera_GetsDarkerWithTheDistance)
+{
+	WaterTest test{ clear_water };
+	test.scene.water->absorption = white * 0.3f;
+	test.camera.rotation = lma::quat::RotationX(-0.42f * quarter_turn);
+	test.camera.vertical_field_of_view = lma::Angle::FromDegrees(20.0f);
+	test.AddGround(-8.0f, {});
+	constexpr float half_length = 6.0f;
+	constexpr float slope = 0.15f;
+	const lma::vec3 edge{ 0.0f, -0.3f, -5.0f };
+	const lma::vec3 middle = edge + lma::vec3{ 0.0f, std::sin(slope), std::cos(slope) } * half_length;
+	const l3d::Transform transform{ .position = middle, .rotation = lma::quat::RotationX(-quarter_turn - slope), .scale = white * half_length };
+	const l3d::MaterialHandle sand = test.scene.AddMaterial({ .base_color = {}, .emissive = white * 0.8f });
+	test.scene.AddInstance({ .mesh = test.square, .material = sand, .transform = transform.ToMatrix() });
+
+	const RenderedImage image = test.Render();
+
+	const auto brightness_at = [&](u32 row) { return image.pixels[row * RenderedImage::size + RenderedImage::size / 2].r; };
+	for (u32 row = 1; row < RenderedImage::size; row++)
+	{
+		EXPECT_LE(brightness_at(row - 1), brightness_at(row) + 2) << "row " << row;
+	}
+}
+
 TEST(Water, SomethingAboveTheSurface_IsNotSeenInTheWater)
 {
 	/* A post right behind where the light of the lower half of the image goes into the water. With waves the bent light would

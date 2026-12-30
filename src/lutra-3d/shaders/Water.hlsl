@@ -145,6 +145,39 @@ Background LoadBackground(LightingParameters lighting, float2 image_size, float2
     return background;
 }
 
+float Square(float value)
+{
+    return value * value;
+}
+
+// A bank that falls away from the camera hides where the light gets to it, which looks like the edge of what is seen of the
+// bank. That is somewhere between these shares of the way. Without a bank it is the same background as before.
+Background FindBank(LightingParameters lighting, float2 image_size, float2 pixel_position, float3 surface_position, float3 way, float visible_share, float hidden_share, Background background)
+{
+    // Often only a little of the bank is seen below the surface
+    const uint halving_count = 6;
+    for (uint i = 0; i < halving_count; i++)
+    {
+        const float share = 0.5 * (visible_share + hidden_share);
+        const float3 position = surface_position + share * way;
+        const Background candidate = LoadBackground(lighting, image_size, pixel_position, surface_position, position);
+        const bool is_visible = candidate.is_below && length(candidate.relative_position) > length(position);
+        if (is_visible)
+        {
+            visible_share = share;
+            continue;
+        }
+
+        hidden_share = share;
+        if (candidate.is_below)
+        {
+            background = candidate;
+            background.relative_position = position;
+        }
+    }
+    return background;
+}
+
 // Follows the light through the water to the first thing in the image that is in its way
 Background FindBackground(LightingParameters lighting, WaterParameters water, float2 pixel_position, float3 surface_position, float3 direction)
 {
@@ -155,6 +188,7 @@ Background FindBackground(LightingParameters lighting, WaterParameters water, fl
     background.pixel = int2(pixel_position);
     background.relative_position = LoadPositionBehind(lighting, background.pixel, image_size);
     background.is_below = true;
+    const float straight_distance_in_front = length(background.relative_position) - length(surface_position);
 
     // Going as deep as what is straight behind the surface ends exactly at a flat ground. What is there can be deeper, but
     // hardly any light gets through more water than the limit.
@@ -170,41 +204,60 @@ Background FindBackground(LightingParameters lighting, WaterParameters water, fl
         water_depth = clamp(surface_position.y - below.relative_position.y, water_depth, deepest);
     }
 
-    // The last step is a little further than that, so that the light gets to what is there
+    // The last step is a little further than that, so that the light gets to what is there. The first ones are short, to find
+    // the ground of the shore.
     const uint step_count = 12;
     const float3 way = 1.05 * water_depth * depth_per_length;
-    const float step_length = length(way) / step_count;
+    bool is_hidden = false;
+    float hidden_share = 0.0;
     float last_share = 0.0;
-    float last_distance_in_front = 0.0;
+    float last_distance_in_front = straight_distance_in_front;
     for (uint i = 1; i <= step_count; i++)
     {
-        const float share = float(i) / step_count;
+        const float share = Square(float(i) / step_count);
         const float3 position = surface_position + share * way;
         const Background candidate = LoadBackground(lighting, image_size, pixel_position, surface_position, position);
         const float distance_in_front = length(candidate.relative_position) - length(position);
 
-        // The light goes past behind something that is much nearer to the camera
+        // The light can go past behind something that is much nearer to the camera
+        const float step_length = (share - Square(float(i - 1) / step_count)) * length(way);
         const bool is_visible = candidate.is_below && distance_in_front > -2.0 * step_length;
         if (!is_visible)
         {
+            if (!is_hidden)
+            {
+                is_hidden = true;
+                hidden_share = share;
+            }
             continue;
         }
+        is_hidden = false;
         if (distance_in_front <= 0.0)
         {
             const float share_of_step = last_distance_in_front / max(last_distance_in_front - distance_in_front, 1e-6);
             const float3 end = surface_position + lerp(last_share, share, share_of_step) * way;
             const Background at_end = LoadBackground(lighting, image_size, pixel_position, surface_position, end);
+            background = candidate;
             if (at_end.is_below)
             {
-                return at_end;
+                background = at_end;
             }
-            return candidate;
+
+            // What is there can be the edge of a bank, and the light then comes from deeper than that
+            background.relative_position = end;
+            return background;
         }
         background = candidate;
         last_share = share;
         last_distance_in_front = distance_in_front;
     }
-    return background;
+    if (!is_hidden)
+    {
+        return background;
+    }
+
+    // It never came out again, so what hides it goes on until there
+    return FindBank(lighting, image_size, pixel_position, surface_position, way, last_share, hidden_share, background);
 }
 
 // What the water sends to the viewer of a light from above, up to a distance along the way that is seen. The illuminance is
