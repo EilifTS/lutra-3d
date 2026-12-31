@@ -17,6 +17,7 @@ Every feature with an example. `samples/sample1.cpp` is a complete program.
 - [Fog](#fog)
 - [Transparency](#transparency)
 - [Particles](#particles)
+- [Lines](#lines)
 - [Water](#water)
 - [Loading glTF files](#loading-gltf-files)
 - [How long it takes on the GPU](#how-long-it-takes-on-the-gpu)
@@ -280,6 +281,18 @@ scene.SetPolygonParticles(polygon_particles);
 They are matte with flat triangles, and otherwise lit, shadowed and reflected like instances, which includes casting shadows.
 Unlike those they can all be other ones in every frame, and each has a color of its own. They can not be seen through, so
 shrink them until they are gone. Temporal antialiasing needs the `motion`, which is how far they moved since the last image.
+
+## Lines
+Lines show what is not a part of the scene itself, such as the shapes of a physics engine or the path of a character. Like
+particles, the scene gets all of them again in every frame:
+
+```cpp
+lines.push_back({ .start = position, .end = position + velocity, .color = { 1.0f, 0.2f, 0.0f } });
+scene.SetLines(lines);
+```
+
+They are one pixel wide and hidden by what is in front of them. They are drawn last, so the light, the exposure and the color
+grading do not change their color.
 
 ## Water
 A scene can have water, such as a sea or lakes that are all at the same height:

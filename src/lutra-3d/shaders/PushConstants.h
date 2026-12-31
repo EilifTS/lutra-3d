@@ -322,6 +322,18 @@ namespace l3d::gpu
 		uint is_target_srgb;
 	};
 
+	struct LineConstants
+	{
+		/* Like those of a View, but without the offset of the antialiasing, which is done before the lines */
+		Matrix clip_from_relative;
+		float3 camera_position;
+
+		uint line_buffer;
+		uint depth_texture;
+		uint is_target_srgb;
+	};
+	static const uint line_vertex_count = 2;
+
 #ifdef __cplusplus
 }
 #endif

@@ -15,6 +15,7 @@ namespace l3d
 {
 	static constexpr u64 initial_material_count = 1 << 8;
 	static constexpr u64 initial_light_count = 1 << 8;
+	static constexpr u64 initial_line_count = 1 << 8;
 
 	Scene::Scene(lgx::GraphicsContext& ctx, PipelineCreation pipeline_creation)
 		: mesh_buffers(ctx)
@@ -28,6 +29,7 @@ namespace l3d
 		, local_shadows(ctx)
 		, particle_buffers(ctx)
 		, polygon_particle_draws(ctx)
+		, line_buffer(ctx, initial_line_count * sizeof(gpu::Line), lgx::ResourceUsage::ShaderRead)
 	{
 	}
 
@@ -390,6 +392,16 @@ namespace l3d
 		polygon_particles.assign(values.begin(), values.end());
 	}
 
+	void Scene::SetLines(std::span<const Line> values)
+	{
+		are_lines_outdated = are_lines_outdated || !lines.empty() || !values.empty();
+		lines.clear();
+		for (const Line& line : values)
+		{
+			lines.push_back(CreateGpuLine(line));
+		}
+	}
+
 	void Scene::UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
 	{
 		retired.DestroyAll(ctx);
@@ -405,6 +417,7 @@ namespace l3d
 		UploadLights(ctx, cmd_buf);
 		UploadParticles(ctx, cmd_buf);
 		UploadPolygonParticles(ctx, cmd_buf);
+		UploadLines(ctx, cmd_buf);
 	}
 
 	void Scene::UploadTextures(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
@@ -564,6 +577,20 @@ namespace l3d
 			polygon_particle_draws.Upload(ctx, cmd_buf, retired, polygon_particles, meshes);
 		}
 		are_polygon_particles_outdated = false;
+	}
+
+	void Scene::UploadLines(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf)
+	{
+		if (!are_lines_outdated)
+		{
+			return;
+		}
+
+		const u64 size = lines.size() * sizeof(gpu::Line);
+		line_buffer.Reserve(ctx, retired, size);
+		line_buffer.Replace(cmd_buf, lines.data(), size);
+		line_count = static_cast<u32>(lines.size());
+		are_lines_outdated = false;
 	}
 
 	u32 Scene::CountDrawnInstances(lgx::GraphicsContext& ctx)

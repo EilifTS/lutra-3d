@@ -1,6 +1,7 @@
 #include "FiniteLight.hlsli"
 #include "FullscreenTriangle.hlsli"
 #include "PushConstants.h"
+#include "Srgb.hlsli"
 #include <lutra-gfx/Bindless.hlsli>
 
 [[vk::push_constant]]
@@ -26,13 +27,6 @@ float3 CompressHighlights(float3 color)
     const float compressed_peak = 1.0 - range * range / (peak + range - compression_start);
     const float whiteness = 1.0 - 1.0 / (desaturation * (peak - compressed_peak) + 1.0);
     return lerp(color * compressed_peak / peak, compressed_peak, whiteness);
-}
-
-float3 EncodeSrgb(float3 color)
-{
-    const float3 dark = 12.92 * color;
-    const float3 bright = 1.055 * pow(abs(color), 1.0 / 2.4) - 0.055;
-    return select(color <= 0.0031308, dark, bright);
 }
 
 // The lens spreads some of the light, which then is missing where it came from

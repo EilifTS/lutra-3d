@@ -38,8 +38,8 @@ namespace l3d
 		Temporal,
 	};
 
-	/* Draws scenes with deferred shading, and then the water, the fog, and the particles and what is transparent in them.
-	   Without antialiasing it can be used several times in a frame, for more scenes or cameras. */
+	/* Draws scenes with deferred shading, and then the water, the fog, the particles and what is transparent in them, and the
+	   lines. Without antialiasing it can be used several times in a frame, for more scenes or cameras. */
 	class Renderer
 	{
 	public:
@@ -105,7 +105,11 @@ namespace l3d
 		void RenderWater(lgx::CommandBuffer& cmd_buf, Scene& scene, const lma::vec3& camera_position);
 		void RenderFog(lgx::CommandBuffer& cmd_buf, const Scene& scene);
 		void RenderTransparent(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
-		void RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target);
+
+		/* What is drawn to the target itself, which is the image and then the lines */
+		void RenderToTarget(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera, u32 light_texture, lgx::TextureView target);
+		void DrawTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, u32 bloom_texture, const Camera& camera);
+		void DrawLines(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera);
 
 		LazyComputePipeline culling_pipeline{};
 
@@ -116,6 +120,7 @@ namespace l3d
 		LazyGraphicsPipeline local_light_pipeline{};
 		LazyGraphicsPipeline fog_pipeline{};
 		LazyGraphicsPipeline tonemapping_pipeline{};
+		LazyGraphicsPipeline line_pipeline{};
 		bool is_target_srgb{};
 
 		lgx::Buffer view_buffer{};

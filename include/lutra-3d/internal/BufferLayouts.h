@@ -158,6 +158,16 @@ namespace l3d::gpu
 		float unused2;
 	};
 
+	struct Line
+	{
+		float3 start;
+		float unused0;
+		float3 end;
+		float unused1;
+		float3 color;
+		float unused2;
+	};
+
 	struct LocalLight
 	{
 		float3 position;

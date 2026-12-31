@@ -1,5 +1,6 @@
 #pragma once
 #include <lutra-3d/Lighting.h>
+#include <lutra-3d/Line.h>
 #include <lutra-3d/Particle.h>
 #include <lutra-3d/PolygonParticle.h>
 #include <lutra-3d/internal/BufferLayouts.h>
@@ -41,6 +42,15 @@ namespace l3d
 			.columns = look.columns,
 			.rows = look.rows,
 			.softness = look.softness,
+		};
+	}
+
+	inline gpu::Line CreateGpuLine(const Line& line)
+	{
+		return {
+			.start = line.start,
+			.end = line.end,
+			.color = line.color,
 		};
 	}
 

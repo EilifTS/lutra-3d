@@ -3,6 +3,7 @@
 #include <lutra-3d/Handle.h>
 #include <lutra-3d/JointWeights.h>
 #include <lutra-3d/Lighting.h>
+#include <lutra-3d/Line.h>
 #include <lutra-3d/Material.h>
 #include <lutra-3d/Particle.h>
 #include <lutra-3d/PolygonParticle.h>
@@ -135,6 +136,9 @@ namespace l3d
 		void SetParticles(std::span<const Particle> values);
 		void SetPolygonParticles(std::span<const PolygonParticle> values);
 
+		/* Replaces all the lines in the scene, like the particles */
+		void SetLines(std::span<const Line> values);
+
 		/* Records the upload of what changed since the last call. Call it once per frame, before rendering the scene, and
 		   not again before that command buffer has been submitted. */
 		void UploadChanges(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
@@ -182,6 +186,7 @@ namespace l3d
 		void UploadLights(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadParticles(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 		void UploadPolygonParticles(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
+		void UploadLines(lgx::GraphicsContext& ctx, lgx::CommandBuffer& cmd_buf);
 
 		SlotMap<TextureTag, StoredTexture> textures{ "texture" };
 		SlotMap<MeshTag, StoredMesh> meshes{ "mesh" };
@@ -225,5 +230,10 @@ namespace l3d
 		std::vector<PolygonParticle> polygon_particles{};
 		bool are_polygon_particles_outdated{ false };
 		PolygonParticleDraws polygon_particle_draws;
+
+		std::vector<gpu::Line> lines{};
+		bool are_lines_outdated{ false };
+		GrowingBuffer line_buffer;
+		u32 line_count{};
 	};
 }

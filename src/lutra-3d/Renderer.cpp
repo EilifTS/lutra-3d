@@ -16,6 +16,8 @@
 #include "shaders/GeometryCutout.ps.h"
 #include "shaders/Lighting.ps.h"
 #include "shaders/Lighting.vs.h"
+#include "shaders/Lines.ps.h"
+#include "shaders/Lines.vs.h"
 #include "shaders/LocalLights.ps.h"
 #include "shaders/LocalLights.vs.h"
 #include "shaders/PolygonParticles.ps.h"
@@ -92,6 +94,13 @@ namespace l3d
 			.ps_code = Tonemapping_ps,
 			.color_formats = { target_format },
 			.push_constant_size = sizeof(gpu::TonemappingConstants),
+		}, pipeline_creation)
+		, line_pipeline(ctx, {
+			.vs_code = Lines_vs,
+			.ps_code = Lines_ps,
+			.topology = lgx::PrimitiveTopology::LineList,
+			.color_formats = { target_format },
+			.push_constant_size = sizeof(gpu::LineConstants),
 		}, pipeline_creation)
 		, is_target_srgb(target_format == lgx::TextureFormat::RGBA8Srgb)
 		, view_buffer(ctx, gpu::view_count * sizeof(gpu::View), lgx::BufferType::StorageBuffer)
@@ -207,7 +216,7 @@ namespace l3d
 			};
 			light_texture = temporal_antialiasing.Blend(cmd_buf, inputs, camera);
 		}
-		RenderTonemapped(cmd_buf, light_texture, camera, target);
+		RenderToTarget(cmd_buf, scene, camera, light_texture, target);
 	}
 
 	static gpu::Fog create_gpu_fog(const std::optional<Fog>& fog, const lma::vec3& camera_position)
@@ -664,11 +673,25 @@ namespace l3d
 		transparent_pass.Render(cmd_buf, targets, contents, inputs);
 	}
 
-	void Renderer::RenderTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, const Camera& camera, lgx::TextureView target)
+	void Renderer::RenderToTarget(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera, u32 light_texture, lgx::TextureView target)
+	{
+		const u32 bloom_texture = camera.bloom > 0.0f ? bloom.Render(cmd_buf, light_texture, camera.exposure) : gpu::no_texture;
+
+		cmd_buf.BeginRendering({
+			.color_targets = { { .view = target } },
+			.width = Width(),
+			.height = Height(),
+		});
+		DrawTonemapped(cmd_buf, light_texture, bloom_texture, camera);
+		DrawLines(cmd_buf, scene, camera);
+		cmd_buf.EndRendering();
+	}
+
+	void Renderer::DrawTonemapped(lgx::CommandBuffer& cmd_buf, u32 light_texture, u32 bloom_texture, const Camera& camera)
 	{
 		const gpu::TonemappingConstants constants{
 			.light_texture = light_texture,
-			.bloom_texture = camera.bloom > 0.0f ? bloom.Render(cmd_buf, light_texture, camera.exposure) : gpu::no_texture,
+			.bloom_texture = bloom_texture,
 			.bloom = camera.bloom,
 			.exposure = camera.exposure,
 			.tint = camera.color_grading.tint,
@@ -678,6 +701,28 @@ namespace l3d
 		};
 
 		const lgx::GpuTimer timer(cmd_buf, "Tonemapping");
-		DrawFullscreen(cmd_buf, tonemapping_pipeline.Get(), constants, target, Width(), Height());
+		DrawFullscreenTriangle(cmd_buf, tonemapping_pipeline.Get(), constants);
+	}
+
+	void Renderer::DrawLines(lgx::CommandBuffer& cmd_buf, Scene& scene, const Camera& camera)
+	{
+		if (scene.line_count == 0)
+		{
+			return;
+		}
+
+		const gpu::View view = CreateStillView(camera);
+		const gpu::LineConstants constants{
+			.clip_from_relative = view.clip_from_relative,
+			.camera_position = view.camera_position,
+			.line_buffer = scene.line_buffer.Current().Index(),
+			.depth_texture = depth.Index(),
+			.is_target_srgb = is_target_srgb ? 1u : 0u,
+		};
+
+		const lgx::GpuTimer timer(cmd_buf, "Lines");
+		cmd_buf.BindPipeline(line_pipeline.Get());
+		cmd_buf.PushConstants(&constants, sizeof(constants));
+		cmd_buf.Draw(gpu::line_vertex_count * scene.line_count, 1);
 	}
 }
